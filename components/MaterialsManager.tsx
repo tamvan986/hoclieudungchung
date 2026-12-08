@@ -6,6 +6,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { uploadPresigned } from "@vercel/blob/client";
 import { GRADES } from "@/lib/exam-types";
+import {
+  materialContentType,
+  sanitizeMaterialPathname,
+} from "@/lib/material-upload";
 
 interface Material {
   id: number;
@@ -113,6 +117,31 @@ export default function MaterialsManager() {
     return "Tải thẳng từ trình duyệt thất bại. Thầy kiểm tra kho Blob trên Vercel đã kết nối với project hoclieudungchung và đã Redeploy bản mới nhất chưa, rồi thử lại.";
   }
 
+  // SDK nuốt mất nội dung lỗi của máy chủ khi xin presigned URL
+  // ("Failed to retrieve the presigned URL"). Gửi lại đúng yêu cầu đó
+  // một lần để lấy thông báo lỗi thật của máy chủ mà hiện cho thầy.
+  async function fetchPresignServerError(
+    pathname: string,
+    multipart: boolean
+  ): Promise<string> {
+    try {
+      const res = await fetch("/api/materials/upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "blob.generate-presigned-url",
+          payload: { pathname, clientPayload: null, multipart },
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok && json.error) return String(json.error);
+      if (!res.ok) return `Máy chủ trả lỗi ${res.status} khi cấp quyền tải.`;
+      return "";
+    } catch {
+      return "";
+    }
+  }
+
   async function handleUpload() {
     setError("");
     setOk("");
@@ -125,22 +154,53 @@ export default function MaterialsManager() {
       setError("File lớn hơn 50 MB. Thầy nén hoặc chia nhỏ file giúp em.");
       return;
     }
+    const contentType = materialContentType(file.name, file.type);
+    if (!contentType) {
+      setError(
+        "Định dạng file chưa được hỗ trợ. Thầy dùng Word, PDF, Excel, PowerPoint, ảnh, txt hoặc zip nhé."
+      );
+      return;
+    }
     setBusy(true);
     try {
       let blob: { url: string };
+      // Đường dẫn lưu trữ không dấu + hậu tố duy nhất; tên hiển thị trong
+      // kho vẫn là tên gốc của thầy.
+      const pathname = sanitizeMaterialPathname(file.name);
+      // File rất lớn đi multipart (chia phần, thử lại từng phần) qua
+      // presigned POST /mpu; file thường tải một lượt cho đơn giản.
+      const multipart = file.size > 20 * 1024 * 1024;
       try {
         setStatus("Đang tải file thẳng lên kho…");
         // Presigned URL: dùng được với kho Blob kết nối OIDC (không cần
         // read-write token) nên file lớn cũng tải thẳng được.
-        blob = await uploadPresigned(`hoc-lieu/${file.name}`, file, {
+        blob = await uploadPresigned(pathname, file, {
           access: "public",
           handleUploadUrl: "/api/materials/upload",
+          contentType,
+          multipart,
+          onUploadProgress: ({ percentage }) =>
+            setStatus(
+              `Đang tải file thẳng lên kho… ${Math.round(percentage)}%`
+            ),
         });
       } catch (clientError) {
+        // Hiện lỗi thật: thông báo của SDK/máy chủ Blob, kèm lỗi cấp
+        // quyền từ máy chủ của mình nếu SDK chỉ báo câu chung chung.
+        const sdkMessage =
+          clientError instanceof Error ? clientError.message : "";
+        let detail = sdkMessage;
+        if (/Failed to retrieve the presigned URL/i.test(sdkMessage)) {
+          const serverError = await fetchPresignServerError(
+            pathname,
+            multipart
+          );
+          if (serverError) detail = serverError;
+        }
         if (file.size > 4 * 1024 * 1024) {
           const reason = await diagnoseUploadError();
           throw new Error(
-            `${reason} File này lớn hơn 4 MB nên không đi qua đường tải dự phòng được. Nếu lỗi còn lặp lại, thầy kiểm tra kho Blob trên Vercel đã kết nối với project hoclieudungchung (kiểu OIDC) và đã Redeploy bản mới nhất chưa; hoặc thêm biến BLOB_READ_WRITE_TOKEN trong Settings → Environment Variables (Production) rồi Redeploy.`
+            `Tải thẳng file lớn thất bại${detail ? `: ${detail}` : ""}. ${reason} File này lớn hơn 4 MB nên không đi qua đường tải dự phòng được. Thầy chụp màn hình dòng lỗi này gửi em để sửa đúng chỗ nhé.`
           );
         }
         setStatus(
@@ -167,7 +227,7 @@ export default function MaterialsManager() {
           visibility,
           blobUrl: blob.url,
           fileName: file.name,
-          fileType: file.type,
+          fileType: contentType,
           fileSize: file.size,
         }),
       });

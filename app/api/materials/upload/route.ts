@@ -76,11 +76,40 @@ export async function POST(req: Request) {
       { status: 503 }
     );
   }
+  // Đường dẫn phải là ASCII không dấu do giao diện tạo
+  // (sanitizeMaterialPathname). Tên file tiếng Việt đưa thẳng vào
+  // pathname dễ lệch chữ ký presigned phía máy chủ Blob.
+  if (!isCallback) {
+    const pathname =
+      body.type === "blob.generate-presigned-url"
+        ? body.payload?.pathname
+        : undefined;
+    if (
+      typeof pathname !== "string" ||
+      !/^hoc-lieu\/[a-z0-9][a-z0-9._-]*$/.test(pathname)
+    ) {
+      console.error("[materials/upload] pathname không hợp lệ:", pathname);
+      return NextResponse.json(
+        {
+          error:
+            "Tên đường dẫn lưu trữ không hợp lệ. Thầy tải lại trang (Ctrl+F5) rồi thử tải file lại giúp em.",
+        },
+        { status: 400 }
+      );
+    }
+  }
   try {
     const result = await handleUploadPresigned({
       body,
       request: req,
-      getSignedToken: async (pathname) => {
+      getSignedToken: async (pathname, _clientPayload, multipart) => {
+        console.log(
+          "[materials/upload] cấp presigned:",
+          pathname,
+          multipart ? "(multipart)" : "(một lượt)",
+          "giáo viên",
+          session?.id
+        );
         const token = await issueSignedToken({
           pathname,
           operations: ["put"],
@@ -93,8 +122,8 @@ export async function POST(req: Request) {
           urlOptions: {
             allowedContentTypes: MATERIAL_ALLOWED_TYPES,
             maximumSizeInBytes: MATERIAL_MAX_BYTES,
-            addRandomSuffix: true,
-            tokenPayload: JSON.stringify({ teacherId: session?.id }),
+            // Không addRandomSuffix: giao diện đã thêm hậu tố duy nhất
+            // vào pathname, tránh tên file cuối lệch phạm vi token đã ký.
           },
         };
       },
@@ -103,8 +132,12 @@ export async function POST(req: Request) {
     });
     return NextResponse.json(result);
   } catch (e) {
+    const detail = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+    console.error("[materials/upload] cấp presigned thất bại:", detail);
     return NextResponse.json(
-      { error: e instanceof Error ? e.message : "Không cấp được quyền tải file." },
+      {
+        error: `Không cấp được quyền tải file (${detail}). Thầy chụp màn hình dòng lỗi này gửi em nhé.`,
+      },
       { status: 400 }
     );
   }

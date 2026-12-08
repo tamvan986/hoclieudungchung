@@ -8,9 +8,10 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import {
   BLOB_NOT_CONFIGURED_MESSAGE,
-  MATERIAL_ALLOWED_TYPES,
   SERVER_UPLOAD_MAX_BYTES,
   blobConfigured,
+  materialContentType,
+  sanitizeMaterialPathname,
 } from "@/lib/material-upload";
 
 export const dynamic = "force-dynamic";
@@ -48,7 +49,8 @@ export async function POST(req: Request) {
       { status: 413 }
     );
   }
-  if (file.type && !MATERIAL_ALLOWED_TYPES.includes(file.type)) {
+  const contentType = materialContentType(file.name, file.type);
+  if (!contentType) {
     return NextResponse.json(
       {
         error:
@@ -59,10 +61,9 @@ export async function POST(req: Request) {
   }
 
   try {
-    const blob = await put(`hoc-lieu/${file.name}`, file, {
+    const blob = await put(sanitizeMaterialPathname(file.name), file, {
       access: "public",
-      addRandomSuffix: true,
-      contentType: file.type || undefined,
+      contentType,
     });
     return NextResponse.json({ url: blob.url, pathname: blob.pathname });
   } catch (e) {
