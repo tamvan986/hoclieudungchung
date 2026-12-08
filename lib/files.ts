@@ -9,7 +9,9 @@ import pdfParse from "pdf-parse/lib/pdf-parse.js";
 
 export type ExtractedFileContent =
   | { kind: "text"; text: string }
-  | { kind: "image"; mimeType: string; base64: string };
+  | { kind: "image"; mimeType: string; base64: string }
+  // PDF scan (không có lớp chữ): gửi nguyên file cho Gemini đọc bằng vision.
+  | { kind: "pdf"; base64: string };
 
 const IMAGE_EXTS = new Set(["jpg", "jpeg", "png", "webp", "bmp"]);
 const TEXT_EXTS = new Set(["txt", "csv", "md"]);
@@ -36,8 +38,23 @@ export async function extractFileContent(
   }
 
   if (ext === "pdf") {
-    const data = (await pdfParse(buffer)) as { text?: string };
-    return { kind: "text", text: (data.text ?? "").trim() };
+    // PDF có lớp chữ: trích chữ cục bộ rồi gửi TEXT cho Gemini sắp xếp —
+    // nhanh hơn nhiều so với gửi nguyên PDF (ít token đầu vào, không phải
+    // "đọc ảnh" từng trang). Đánh đổi: công thức trong lớp chữ có thể mất
+    // định dạng LaTeX đẹp, AI phải khôi phục từ ký tự thô; hình vẽ không
+    // qua được đường này (AI vẽ lại TikZ từ mô tả trong đề).
+    const data = (await pdfParse(buffer).catch(() => ({ text: "" }))) as {
+      text?: string;
+    };
+    const text = (data.text ?? "").trim();
+    if (text.length >= 300) return { kind: "text", text };
+    // Chữ quá ít -> PDF scan/ảnh: gửi nguyên file cho Gemini vision.
+    if (buffer.length > 18 * 1024 * 1024) {
+      throw new Error(
+        "PDF này là bản scan và lớn hơn 18MB nên AI không đọc trực tiếp được. Thầy nén nhỏ lại hoặc tách trang rồi thử lại."
+      );
+    }
+    return { kind: "pdf", base64: buffer.toString("base64") };
   }
 
   if (ext === "docx") {

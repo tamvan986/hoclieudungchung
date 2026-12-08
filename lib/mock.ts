@@ -3,17 +3,13 @@
 import type { ExamParts, StudentAnswers } from "./exam-types";
 import { shortAnswerCorrect } from "./scoring";
 
-export type MockWindowState = "not-open" | "open" | "closed";
-
-export function mockWindowState(
-  openAt: Date | null,
-  closeAt: Date | null,
-  now: Date
-): MockWindowState {
-  if (openAt && now < openAt) return "not-open";
-  if (closeAt && now > closeAt) return "closed";
-  return "open";
-}
+// Khung giờ / lượt làm dùng chung với phòng thi ở lib/exam-window.ts;
+// giữ tên cũ ở đây để các nơi đang import từ lib/mock không phải sửa.
+export {
+  canStartAttempt,
+  windowState as mockWindowState,
+  type WindowState as MockWindowState,
+} from "./exam-window";
 
 /** Chuẩn hoá tên + lớp để đếm lượt làm (không phân biệt hoa/thường, khoảng trắng). */
 export function studentKey(name: string, className: string): string {
@@ -21,15 +17,6 @@ export function studentKey(name: string, className: string): string {
     .trim()
     .toLowerCase()
     .replace(/\s+/g, " ")}`;
-}
-
-/** maxAttempts = 0 nghĩa là không giới hạn. */
-export function canStartAttempt(
-  submittedCount: number,
-  maxAttempts: number
-): boolean {
-  if (maxAttempts <= 0) return true;
-  return submittedCount < maxAttempts;
 }
 
 /**

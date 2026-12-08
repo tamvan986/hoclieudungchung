@@ -78,6 +78,8 @@ export const rooms = pgTable("rooms", {
   durationMinutes: integer("duration_minutes").notNull().default(45),
   openAt: timestamp("open_at"),
   closeAt: timestamp("close_at"),
+  /** Số lần làm tối đa cho mỗi học sinh; 0 = không giới hạn. */
+  maxAttempts: integer("max_attempts").notNull().default(1),
   code: varchar("code", { length: 32 }).notNull().unique(),
   shuffleQuestions: boolean("shuffle_questions").notNull().default(false),
   shuffleAnswers: boolean("shuffle_answers").notNull().default(false),
@@ -97,7 +99,14 @@ export const submissions = pgTable("submissions", {
   autoScore: numeric("auto_score", { precision: 6, scale: 3 }),
   essayScores: jsonb("essay_scores").$type<EssayScores>().notNull().default({}),
   totalScore: numeric("total_score", { precision: 6, scale: 3 }),
-  submittedAt: timestamp("submitted_at").notNull().defaultNow(),
+  /** Giờ học sinh bấm "Bắt đầu" lượt này (server ghi); null với bài cũ. */
+  startedAt: timestamp("started_at"),
+  /** Lượt làm thứ mấy của học sinh trong phòng này (1, 2, ...). */
+  attemptNo: integer("attempt_no").notNull().default(1),
+  /** Thời gian làm thực tế của lượt (giây), ghi khi nộp. */
+  durationSeconds: integer("duration_seconds"),
+  /** null = đang làm dở, chưa nộp (không tính vào kết quả). */
+  submittedAt: timestamp("submitted_at").defaultNow(),
 });
 
 // ---------- Kho học liệu (nâng cấp 12/2026) ----------

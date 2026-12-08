@@ -12,6 +12,10 @@ export interface ResultsRow {
   essayScore: number | null;
   /** Tổng điểm đã quy về thang điểm của đề, null nếu chưa chấm xong. */
   totalScore: number | null;
+  /** Lượt làm thứ mấy của học sinh trong phòng (1, 2, ...). */
+  attemptNo?: number;
+  /** Thời gian làm thực tế (giây), null với bài nộp kiểu cũ. */
+  durationSeconds?: number | null;
   /** Thời gian nộp, đã format chuỗi hiển thị (vd "02/12/2026 08:30"). */
   submittedAt: string;
 }
@@ -22,8 +26,9 @@ function fmtScore(v: number | null): string | number {
 
 /**
  * Tạo workbook .xlsx với một sheet "Bảng điểm" gồm các cột:
- * STT, Họ tên, Lớp, Phòng thi, Điểm trắc nghiệm, Điểm tự luận, Tổng điểm,
- * Thời gian nộp. Trả về Buffer để route API trả file đính kèm.
+ * STT, Họ tên, Lớp, Phòng thi, Lượt làm, Điểm trắc nghiệm, Điểm tự luận,
+ * Tổng điểm, Thời gian làm (giây), Thời gian nộp.
+ * Trả về Buffer để route API trả file đính kèm.
  */
 export function buildResultsWorkbook(rows: ResultsRow[]): Buffer {
   const header = [
@@ -31,9 +36,11 @@ export function buildResultsWorkbook(rows: ResultsRow[]): Buffer {
     "Họ tên",
     "Lớp",
     "Phòng thi",
+    "Lượt làm",
     "Điểm trắc nghiệm",
     "Điểm tự luận",
     "Tổng điểm",
+    "Thời gian làm (giây)",
     "Thời gian nộp",
   ];
   const data: (string | number)[][] = rows.map((r) => [
@@ -41,9 +48,11 @@ export function buildResultsWorkbook(rows: ResultsRow[]): Buffer {
     r.studentName,
     r.className,
     r.roomName,
+    r.attemptNo ?? 1,
     fmtScore(r.autoScore),
     fmtScore(r.essayScore),
     fmtScore(r.totalScore),
+    r.durationSeconds ?? "",
     r.submittedAt,
   ]);
 
@@ -54,9 +63,11 @@ export function buildResultsWorkbook(rows: ResultsRow[]): Buffer {
     { wch: 28 },
     { wch: 12 },
     { wch: 28 },
+    { wch: 10 },
     { wch: 17 },
     { wch: 14 },
     { wch: 12 },
+    { wch: 19 },
     { wch: 20 },
   ];
 

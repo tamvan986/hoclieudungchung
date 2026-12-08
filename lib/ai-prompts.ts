@@ -34,8 +34,8 @@ Quy tắc:
 - Bỏ qua phần hướng dẫn chung, tiêu đề trường/lớp, họ tên học sinh... chỉ lấy câu hỏi.
 - Nếu một phần không có câu nào thì để mảng rỗng [].
 - Không bịa thêm câu hỏi không có trong đề.
-- Mỗi câu thêm trường "explanation" (lời giải ngắn gọn) khi suy ra được.
-- Câu nào nhắc tới hình/đồ thị/bảng biến thiên PHẢI kèm khối mã TikZ trong câu hỏi dạng \`\`\`tikz ... \`\`\` (chỉ dùng \\draw, \\node, \\fill; đồ thị bằng \draw[domain=a:b, smooth] plot (\\x, {công thức})); tuyệt đối không viết \begin{tikzpicture} trần ngoài khối tikz, không ghi nhãn "A." vào nội dung đáp án, vectơ viết $\\overrightarrow{AB}$.
+- "explanation": TỐI ĐA 1-2 câu ngắn nêu ý chính/đáp số, không trình bày dài (ưu tiên tốc độ). Không suy ra được thì để "".
+- Câu nào nhắc tới hình/đồ thị/bảng biến thiên kèm khối mã TikZ ngắn gọn trong câu hỏi dạng \`\`\`tikz ... \`\`\` (chỉ dùng \\draw, \\node, \\fill; đồ thị bằng \draw[domain=a:b, smooth] plot (\\x, {công thức})); tuyệt đối không viết \begin{tikzpicture} trần ngoài khối tikz, không ghi nhãn "A." vào nội dung đáp án, vectơ viết $\\overrightarrow{AB}$.
 - Trong JSON, dấu gạch chéo của LaTeX phải escape thành \\ (ví dụ \\frac).`;
 
 export interface GeneratePromptOptions {
@@ -90,8 +90,8 @@ Quy tắc:
 - Câu hỏi bám sát chương trình phổ thông Việt Nam, ngôn ngữ chuẩn xác, không gây hiểu lầm.
 - Điểm mặc định: trắc nghiệm 0.25/câu, Đúng/Sai 0.25/ý, trả lời ngắn 0.5/câu, tự luận 1/câu.
 - Không thêm câu nào ngoài số lượng yêu cầu.
-- Mỗi câu thêm trường "explanation" (lời giải ngắn gọn) khi suy ra được.
-- Câu nào nhắc tới hình/đồ thị/bảng biến thiên PHẢI kèm khối mã TikZ trong câu hỏi dạng \`\`\`tikz ... \`\`\` (chỉ dùng \\draw, \\node, \\fill; đồ thị bằng \draw[domain=a:b, smooth] plot (\\x, {công thức})); tuyệt đối không viết \begin{tikzpicture} trần ngoài khối tikz, không ghi nhãn "A." vào nội dung đáp án, vectơ viết $\\overrightarrow{AB}$.
+- "explanation": TỐI ĐA 1-2 câu ngắn nêu ý chính/đáp số, không trình bày dài (ưu tiên tốc độ). Không suy ra được thì để "".
+- Câu nào nhắc tới hình/đồ thị/bảng biến thiên kèm khối mã TikZ ngắn gọn trong câu hỏi dạng \`\`\`tikz ... \`\`\` (chỉ dùng \\draw, \\node, \\fill; đồ thị bằng \draw[domain=a:b, smooth] plot (\\x, {công thức})); tuyệt đối không viết \begin{tikzpicture} trần ngoài khối tikz, không ghi nhãn "A." vào nội dung đáp án, vectơ viết $\\overrightarrow{AB}$.
 - Trong JSON, dấu gạch chéo của LaTeX phải escape thành \\ (ví dụ \\frac).`;
 }
 
