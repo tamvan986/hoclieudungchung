@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { MathText } from "./Katex";
 import { GRADES, PART_TITLES, SUBJECTS, type ExamParts } from "@/lib/exam-types";
@@ -35,6 +35,8 @@ export default function ExamsManager() {
   const [viewing, setViewing] = useState<ExamItem | null>(null);
   const [tab, setTab] = useState<"mine" | "shared">("mine");
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [importing, setImporting] = useState(false);
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -86,6 +88,57 @@ export default function ExamsManager() {
     } finally {
       setBusyId(null);
     }
+  }
+
+  async function importJsonFiles(files: FileList | null) {
+    const list = files ? Array.from(files) : [];
+    if (list.length === 0) return;
+    setImporting(true);
+    setError("");
+    setNotice("");
+    const okTitles: string[] = [];
+    const failures: string[] = [];
+    for (const file of list) {
+      try {
+        const text = await file.text();
+        let data: unknown;
+        try {
+          data = JSON.parse(text);
+        } catch {
+          failures.push(`${file.name}: không phải JSON hợp lệ`);
+          continue;
+        }
+        const res = await fetch("/api/exams/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data),
+        });
+        const out = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          failures.push(`${file.name}: ${out?.error || "không nhập được"}`);
+          continue;
+        }
+        const c = out?.exam?.partCounts;
+        okTitles.push(
+          `"${out?.exam?.title ?? file.name}"` +
+            (c ? ` (TN ${c.mcq} · Đ/S ${c.tf} · Ngắn ${c.short} · Tự luận ${c.essay})` : "")
+        );
+      } catch {
+        failures.push(`${file.name}: không đọc được file`);
+      }
+    }
+    if (okTitles.length > 0) {
+      setNotice(
+        `Đã nhập ${okTitles.length} đề vào kho (bản nháp): ${okTitles.join("; ")}. Thầy bấm Xem/Sửa kiểm tra đáp án trước khi xuất bản.`
+      );
+      setTab("mine");
+      await load();
+    }
+    if (failures.length > 0) {
+      setError(`Chưa nhập được: ${failures.join("; ")}.`);
+    }
+    setImporting(false);
+    if (importInputRef.current) importInputRef.current.value = "";
   }
 
   async function duplicateExam(e: ExamItem) {
@@ -158,9 +211,26 @@ export default function ExamsManager() {
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
         <h1>Kho đề thi</h1>
-        <Link href="/admin/exams/create" className="btn btn-primary">
-          + Tạo đề thi mới
-        </Link>
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".json,application/json"
+            multiple
+            style={{ display: "none" }}
+            onChange={(e) => importJsonFiles(e.target.files)}
+          />
+          <button
+            className="btn"
+            disabled={importing}
+            onClick={() => importInputRef.current?.click()}
+          >
+            {importing ? "Đang nhập đề..." : "Nhập đề từ file JSON"}
+          </button>
+          <Link href="/admin/exams/create" className="btn btn-primary">
+            + Tạo đề thi mới
+          </Link>
+        </div>
       </div>
       {error && <div className="alert alert-error">{error}</div>}
       {notice && <div className="alert alert-ok">{notice}</div>}
