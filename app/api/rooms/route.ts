@@ -78,9 +78,10 @@ export async function GET() {
 /**
  * POST — tạo phòng thi.
  * Body: { examId, classId, name, durationMinutes, openAt?, closeAt?,
- *         maxAttempts? (0 = không giới hạn, mặc định 1), code?,
+ *         maxAttempts? (0 = không giới hạn, mặc định 1),
  *         shuffleQuestions?, shuffleAnswers? }
- * Validate examId/classId thuộc teacher; code unique (tự sinh nếu trống).
+ * Lớp phải có mã PIN vào lớp trước (học sinh chỉ nhập PIN để vào).
+ * Mã phòng nội bộ tự sinh, không hiện cho giáo viên/học sinh.
  */
 export async function POST(req: Request) {
   const session = await requireTeacher();
@@ -112,6 +113,12 @@ export async function POST(req: Request) {
     if (classRows.length === 0) {
       return errorResponse("Lớp không tồn tại hoặc không phải lớp của bạn.", 404);
     }
+    if (!classRows[0].pinHash) {
+      return errorResponse(
+        `Lớp "${classRows[0].name}" chưa có mã PIN vào lớp. Thầy vào mục Lớp & Học sinh đặt mã PIN cho lớp trước, rồi giao đề.`,
+        400
+      );
+    }
     const durationMinutes = Number(body?.durationMinutes);
     const openAt = body?.openAt ? new Date(body.openAt) : null;
     const closeAt = body?.closeAt ? new Date(body.closeAt) : null;
@@ -132,19 +139,15 @@ export async function POST(req: Request) {
         400
       );
     }
-    let code =
-      typeof body?.code === "string" ? body.code.trim().toUpperCase() : "";
-    if (!code) code = randomCode(6);
-    const dup = await db
-      .select({ id: rooms.id })
-      .from(rooms)
-      .where(eq(rooms.code, code))
-      .limit(1);
-    if (dup.length > 0) {
-      return errorResponse(
-        `Mã phòng thi "${code}" đã được dùng. Vui lòng bấm "Tạo mã" để lấy mã khác.`,
-        409
-      );
+    let code = randomCode(8);
+    for (let i = 0; i < 5; i++) {
+      const dup = await db
+        .select({ id: rooms.id })
+        .from(rooms)
+        .where(eq(rooms.code, code))
+        .limit(1);
+      if (dup.length === 0) break;
+      code = randomCode(8);
     }
     const inserted = await db
       .insert(rooms)

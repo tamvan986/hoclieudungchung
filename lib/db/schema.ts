@@ -29,6 +29,12 @@ export const classes = pgTable("classes", {
     .references(() => teachers.id, { onDelete: "cascade" }),
   name: varchar("name", { length: 128 }).notNull(),
   accessCode: varchar("access_code", { length: 64 }).notNull(),
+  /** Băm bcrypt của mã PIN vào lớp (4–6 số); null = lớp chưa đặt PIN.
+   *  PIN là mã duy nhất học sinh nhập để vào lớp (không còn mã lớp). */
+  pinHash: text("pin_hash"),
+  /** HMAC của PIN để tra cứu lớp theo PIN + đảm bảo PIN không trùng giữa
+   *  các lớp (unique; nhiều NULL vẫn được). Không chứa PIN gốc. */
+  pinLookup: text("pin_lookup").unique(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 

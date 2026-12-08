@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { eq } from "drizzle-orm";
 import { getDb, isDbConfigured } from "@/lib/db";
 import { classes, exams, rooms } from "@/lib/db/schema";
@@ -55,9 +56,12 @@ export default async function ThiPage({
         <h1>Kho Đề Thầy Tâm</h1>
         <p className="alert alert-error">Không tìm thấy phòng thi.</p>
         <p className="muted">
-          Mã phòng không đúng hoặc phòng thi đã bị xóa. Hãy kiểm tra lại mã
-          phòng giáo viên đã gửi.
+          Phòng thi có thể đã bị xóa. Em vào trang nhập mã PIN vào lớp để
+          hệ thống tự tìm phòng thi của lớp mình nhé.
         </p>
+        <Link className="btn btn-primary" href="/thi">
+          Nhập mã PIN vào lớp
+        </Link>
       </div>
     );
   }

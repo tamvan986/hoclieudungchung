@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS "classes" (
 	"teacher_id" integer NOT NULL,
 	"name" varchar(128) NOT NULL,
 	"access_code" varchar(64) NOT NULL,
+	"pin_hash" text,
+	"pin_lookup" text,
 	"created_at" timestamp DEFAULT now() NOT NULL
 );
 
@@ -174,3 +176,27 @@ CREATE INDEX IF NOT EXISTS "mock_attempts_exam_idx" ON "mock_attempts" ("mock_ex
 ALTER TABLE "exams" ADD COLUMN IF NOT EXISTS "shared" boolean DEFAULT false NOT NULL;
 
 CREATE INDEX IF NOT EXISTS "exams_shared_idx" ON "exams" ("shared");
+
+
+-- Thời hạn làm bài + khung giờ + số lần làm cho Phòng thi (12/2026).
+-- Cùng nội dung file chay-trong-neon-thoi-gian-lam-bai.sql; chạy lại vẫn an toàn.
+-- rooms.max_attempts: số lần làm tối đa mỗi học sinh (0 = không giới hạn).
+-- submissions.started_at/attempt_no/duration_seconds: giờ bắt đầu lượt,
+-- lượt thứ mấy, thời gian làm thực tế. submitted_at NULL = đang làm dở.
+ALTER TABLE "rooms" ADD COLUMN IF NOT EXISTS "max_attempts" integer DEFAULT 1 NOT NULL;
+
+ALTER TABLE "submissions" ADD COLUMN IF NOT EXISTS "started_at" timestamp;
+ALTER TABLE "submissions" ADD COLUMN IF NOT EXISTS "attempt_no" integer DEFAULT 1 NOT NULL;
+ALTER TABLE "submissions" ADD COLUMN IF NOT EXISTS "duration_seconds" integer;
+ALTER TABLE "submissions" ALTER COLUMN "submitted_at" DROP NOT NULL;
+
+CREATE INDEX IF NOT EXISTS "submissions_room_student_idx" ON "submissions" ("room_id", "student_name");
+
+-- Mã PIN vào lớp (mã duy nhất học sinh nhập; băm bcrypt + khóa tra cứu
+-- HMAC pin_lookup unique để tìm lớp theo PIN và chặn PIN trùng).
+ALTER TABLE "classes" ADD COLUMN IF NOT EXISTS "pin_hash" text;
+
+ALTER TABLE "classes" ADD COLUMN IF NOT EXISTS "pin_lookup" text;
+
+CREATE UNIQUE INDEX IF NOT EXISTS "classes_pin_lookup_unique"
+  ON "classes" ("pin_lookup");

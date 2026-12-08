@@ -8,6 +8,8 @@ import {
   requireDb,
   requireTeacher,
 } from "@/lib/api-helpers";
+import { hashPin, isValidPin, pinLookup } from "@/lib/class-pin";
+import { isPinTakenByOtherClass } from "@/lib/room-access";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +45,7 @@ export async function GET(
       class: {
         id: cls.id,
         name: cls.name,
-        accessCode: cls.accessCode,
+        hasPin: Boolean(cls.pinHash),
         createdAt: cls.createdAt,
       },
       students: list.map((s) => ({ id: s.id, name: s.name })),
@@ -77,5 +79,54 @@ export async function DELETE(
       e instanceof Error ? e.message : "Không xóa được lớp.",
       500
     );
+  }
+}
+
+/**
+ * PATCH { pin } — đặt/đổi mã PIN vào lớp (4–6 số, duy nhất toàn hệ thống).
+ * Không gỡ PIN được nữa: PIN là mã duy nhất học sinh nhập để vào lớp.
+ * Chỉ lưu băm bcrypt + khóa tra cứu HMAC, không trả PIN gốc.
+ */
+export async function PATCH(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const session = await requireTeacher();
+  if (isErrorResponse(session)) return session;
+  const db = requireDb();
+  if (isErrorResponse(db)) return db;
+  const id = Number((await params).id);
+  if (!Number.isInteger(id)) return errorResponse("Lớp không hợp lệ.", 400);
+  try {
+    const cls = await ownClass(db, session.id, id);
+    if (!cls) return errorResponse("Không tìm thấy lớp hoặc không phải lớp của bạn.", 404);
+    const body = await req.json().catch(() => ({}));
+    if (!isValidPin(body?.pin)) {
+      return errorResponse(
+        "Mã PIN vào lớp phải gồm 4 đến 6 chữ số. Lớp luôn cần một mã PIN để học sinh vào.",
+        400
+      );
+    }
+    if (await isPinTakenByOtherClass(db, body.pin, id)) {
+      return errorResponse(
+        "Mã PIN này đã có lớp khác dùng. Thầy chọn mã PIN khác để học sinh không vào nhầm lớp.",
+        409
+      );
+    }
+    const pinHash = await hashPin(body.pin);
+    await db
+      .update(classes)
+      .set({ pinHash, pinLookup: pinLookup(body.pin) })
+      .where(eq(classes.id, id));
+    return NextResponse.json({ ok: true, hasPin: true });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (/pin_lookup|duplicate key|unique/i.test(msg)) {
+      return errorResponse(
+        "Mã PIN này đã có lớp khác dùng. Thầy chọn mã PIN khác để học sinh không vào nhầm lớp.",
+        409
+      );
+    }
+    return errorResponse(msg || "Không lưu được mã PIN.", 500);
   }
 }

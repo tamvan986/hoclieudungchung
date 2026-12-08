@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { MathText } from "@/components/Katex";
 import {
   PART_TITLES,
@@ -58,7 +59,13 @@ interface SubmitResult {
   submittedAt: string;
 }
 
-type Step = "info" | "confirm" | "exam" | "done";
+type Step = "pin" | "pick" | "confirm" | "exam" | "done";
+
+interface RosterEntry {
+  id: number;
+  name: string;
+  stt: number;
+}
 
 type FlatQ =
   | { part: "mcq"; id: string; num: number }
@@ -86,10 +93,16 @@ export default function StudentExam({
   code: string;
   defaultClassName?: string;
 }) {
-  const [step, setStep] = useState<Step>("info");
+  const [step, setStep] = useState<Step>("pin");
   const [info, setInfo] = useState<AttemptInfo | null>(null);
   const [studentName, setStudentName] = useState("");
+  const [studentId, setStudentId] = useState<number | null>(null);
   const [className, setClassName] = useState(defaultClassName);
+  const [pin, setPin] = useState("");
+  const [pinRequired, setPinRequired] = useState(false);
+  const [pinNotSet, setPinNotSet] = useState(false);
+  const [roster, setRoster] = useState<RosterEntry[]>([]);
+  const [nameQuery, setNameQuery] = useState("");
   const [data, setData] = useState<ExamPayload | null>(null);
   const [answers, setAnswers] = useState<StudentAnswers>({});
   const [current, setCurrent] = useState(0);
@@ -127,19 +140,100 @@ export default function StudentExam({
 
   const answeredCount = flat.filter((q) => isAnswered(q, answers)).length;
 
-  // Nhớ họ tên/lớp trong phiên để tải lại trang khỏi nhập lại.
+  // Nhớ học sinh đã chọn + PIN trong phiên để tải lại trang khỏi nhập lại
+  // (server cũng cấp cookie vé PIN; PIN trong phiên chỉ là dự phòng).
   useEffect(() => {
+    let savedPin = "";
     try {
       const raw = sessionStorage.getItem(`room-student-${code}`);
       if (raw) {
-        const saved = JSON.parse(raw) as { studentName?: string; className?: string };
+        const saved = JSON.parse(raw) as {
+          studentId?: number;
+          studentName?: string;
+          pin?: string;
+        };
+        if (saved.studentId) setStudentId(saved.studentId);
         if (saved.studentName) setStudentName(saved.studentName);
-        if (saved.className) setClassName(saved.className);
+        if (saved.pin) {
+          savedPin = saved.pin;
+          setPin(saved.pin);
+        }
       }
     } catch {
       // Bỏ qua.
     }
+    void loadRoster(savedPin);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code]);
+
+  function rememberSelection(id: number | null, name: string, pinValue: string) {
+    try {
+      sessionStorage.setItem(
+        `room-student-${code}`,
+        JSON.stringify({ studentId: id, studentName: name, pin: pinValue })
+      );
+    } catch {
+      // Bỏ qua.
+    }
+  }
+
+  /** Cửa vào: kiểm tra mã PIN lớp (nếu có) rồi lấy danh sách lớp. */
+  async function loadRoster(pinValue: string) {
+    setLoading(true);
+    try {
+      const res = await fetch(
+        `/api/rooms/${encodeURIComponent(code)}/verify-pin`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(pinValue ? { pin: pinValue } : {}),
+        }
+      );
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if ((json as { pinRequired?: boolean }).pinRequired) {
+          setPinRequired(true);
+          setStep("pin");
+          if ((json as { pinNotSet?: boolean }).pinNotSet) {
+            setPinNotSet(true);
+            setError(
+              (json as { error?: string }).error ??
+                "Lớp chưa đặt mã PIN vào lớp. Em báo giáo viên nhé."
+            );
+            return;
+          }
+          // Chỉ báo lỗi khi em vừa nhập PIN (lần đầu vào thì chưa cần báo).
+          if (pinValue) {
+            setError(
+              (json as { error?: string }).error ?? "Mã PIN chưa đúng."
+            );
+          }
+          const cn = (json as { className?: string }).className;
+          if (cn) setClassName(cn);
+          return;
+        }
+        setError(
+          (json as { error?: string }).error ??
+            "Không vào được phòng thi. Hãy thử lại."
+        );
+        return;
+      }
+      const data = json as {
+        className: string;
+        roster: RosterEntry[];
+        rosterEmpty: boolean;
+      };
+      setError("");
+      setPinRequired(false);
+      if (data.className) setClassName(data.className);
+      setRoster(data.roster ?? []);
+      setStep("pick");
+    } catch {
+      setError("Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.");
+    } finally {
+      setLoading(false);
+    }
+  }
 
   // Tự lưu đáp án vào localStorage mỗi khi thay đổi (theo từng lượt làm).
   useEffect(() => {
@@ -172,26 +266,18 @@ export default function StudentExam({
 
   /** Bước 1: xem thông tin lượt làm — chưa tính giờ. */
   async function fetchInfo() {
-    const name = studentName.trim();
-    if (!name) {
-      setError("Vui lòng nhập họ tên.");
+    if (!studentId) {
+      setError("Em hãy chọn tên của mình trong danh sách lớp.");
       return;
     }
     setError("");
     setLoading(true);
-    try {
-      sessionStorage.setItem(
-        `room-student-${code}`,
-        JSON.stringify({ studentName: name, className: className.trim() })
-      );
-    } catch {
-      // Bỏ qua.
-    }
+    rememberSelection(studentId, studentName, pin);
     try {
       const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/info`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ studentName: name }),
+        body: JSON.stringify({ studentId, pin: pin || undefined }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -201,8 +287,13 @@ export default function StudentExam({
         );
         return;
       }
-      const inf = (json as { info: AttemptInfo & { className?: string } }).info;
-      if (!className.trim() && inf.className) setClassName(inf.className);
+      const inf = (
+        json as {
+          info: AttemptInfo & { className?: string; studentName?: string };
+        }
+      ).info;
+      if (inf.className) setClassName(inf.className);
+      if (inf.studentName) setStudentName(inf.studentName);
       setInfo(inf);
       setStep("confirm");
     } catch {
@@ -214,18 +305,18 @@ export default function StudentExam({
 
   /** Bước 2: bấm Bắt đầu — server ghi giờ bắt đầu, đồng hồ chạy từ đây. */
   async function startExam() {
-    const name = studentName.trim();
-    if (!name) {
-      setError("Vui lòng nhập họ tên.");
+    if (!studentId) {
+      setError("Em hãy chọn tên của mình trong danh sách lớp.");
       return;
     }
+    const name = studentName.trim();
     setError("");
     setLoading(true);
     try {
       const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/exam`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ studentName: name, className: className.trim() }),
+        body: JSON.stringify({ studentId, pin: pin || undefined }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -284,8 +375,8 @@ export default function StudentExam({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          studentName: studentName.trim(),
-          className: className.trim(),
+          studentId,
+          pin: pin || undefined,
           answers,
         }),
       });
@@ -401,52 +492,169 @@ export default function StudentExam({
         onStart={() => void startExam()}
         onBack={() => {
           setError("");
-          setStep("info");
+          setStep("pick");
         }}
       />
     );
   }
 
-  // ---------- Form nhập tên / lớp ----------
-  if (step === "info") {
+  // ---------- Nhập mã PIN của lớp (nếu lớp có đặt PIN) ----------
+  if (step === "pin") {
     return (
       <div className="card">
-        <h2>Vào phòng thi</h2>
-        <p className="muted">
-          Nhập họ tên và lớp để xem thời hạn làm bài, khung giờ mở/đóng và số
-          lần làm. Đồng hồ chỉ chạy khi em bấm “Bắt đầu làm bài”.
-        </p>
+        <h2>Vào lớp{className ? ` ${className}` : ""}</h2>
+        {pinNotSet ? (
+          <>
+            {error && <p className="alert alert-error">{error}</p>}
+            <p className="muted">
+              Khi giáo viên đã đặt mã PIN, em vào trang chủ nhập mã PIN vào
+              lớp là thấy phòng thi của mình.
+            </p>
+            <Link className="btn btn-primary" href="/thi">
+              Về trang nhập mã PIN
+            </Link>
+          </>
+        ) : pinRequired ? (
+          <>
+            <p className="muted">
+              Em nhập mã PIN vào lớp giáo viên đã cho, rồi chọn tên của mình
+              trong danh sách lớp.
+            </p>
+            {error && <p className="alert alert-error">{error}</p>}
+            <label className="label" htmlFor="classPin">
+              Mã PIN vào lớp
+            </label>
+            <input
+              id="classPin"
+              className="input"
+              value={pin}
+              onChange={(e) =>
+                setPin(e.target.value.replace(/\D/g, "").slice(0, 6))
+              }
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && pin.length >= 4) void loadRoster(pin);
+              }}
+              placeholder="Ví dụ: 1234"
+              inputMode="numeric"
+              autoComplete="off"
+              style={{ letterSpacing: "0.3em", fontSize: "1.2rem" }}
+            />
+            <div style={{ marginTop: "1rem" }}>
+              <button
+                className="btn btn-primary"
+                onClick={() => void loadRoster(pin)}
+                disabled={loading || pin.length < 4}
+              >
+                {loading ? "Đang kiểm tra…" : "Vào lớp"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            {error && <p className="alert alert-error">{error}</p>}
+            <p className="muted">{loading ? "Đang tải danh sách lớp…" : ""}</p>
+            {!loading && error && (
+              <button
+                className="btn btn-primary"
+                onClick={() => void loadRoster(pin)}
+              >
+                Thử lại
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    );
+  }
+
+  // ---------- Chọn tên trong danh sách lớp ----------
+  if (step === "pick") {
+    const q = nameQuery.trim().toLowerCase();
+    const shown = q
+      ? roster.filter((r) => r.name.toLowerCase().includes(q))
+      : roster;
+    return (
+      <div className="card">
+        <h2>Chọn tên của em{className ? ` — Lớp ${className}` : ""}</h2>
         {error && <p className="alert alert-error">{error}</p>}
-        <label className="label" htmlFor="studentName">
-          Họ tên
-        </label>
-        <input
-          id="studentName"
-          className="input"
-          value={studentName}
-          onChange={(e) => setStudentName(e.target.value)}
-          placeholder="VD: Nguyễn Văn A"
-          autoComplete="name"
-        />
-        <label className="label" htmlFor="className">
-          Lớp
-        </label>
-        <input
-          id="className"
-          className="input"
-          value={className}
-          onChange={(e) => setClassName(e.target.value)}
-          placeholder="VD: 12A1"
-        />
-        <div style={{ marginTop: "1rem" }}>
-          <button
-            className="btn btn-primary"
-            onClick={() => void fetchInfo()}
-            disabled={loading}
-          >
-            {loading ? "Đang kiểm tra…" : "Xem thông tin lượt làm"}
-          </button>
-        </div>
+        {roster.length === 0 ? (
+          <p className="alert alert-warn">
+            Lớp chưa có danh sách học sinh. Em báo giáo viên nhập danh sách
+            lớp trước nhé.
+          </p>
+        ) : (
+          <>
+            <p className="muted">
+              Bấm vào đúng tên của mình trong danh sách (chú ý số thứ tự nếu
+              trùng tên). Đồng hồ chỉ chạy khi em bấm “Bắt đầu làm bài” ở
+              bước sau.
+            </p>
+            <input
+              className="input"
+              value={nameQuery}
+              onChange={(e) => setNameQuery(e.target.value)}
+              placeholder="Tìm tên của em…"
+              autoComplete="off"
+            />
+            <div
+              style={{
+                maxHeight: "320px",
+                overflowY: "auto",
+                marginTop: "0.75rem",
+                border: "1px solid #e5e7eb",
+                borderRadius: "8px",
+              }}
+            >
+              {shown.length === 0 ? (
+                <p className="muted" style={{ padding: "0.75rem" }}>
+                  Không thấy tên nào khớp. Em xóa bớt chữ để tìm lại, hoặc báo
+                  giáo viên nếu tên em chưa có trong danh sách.
+                </p>
+              ) : (
+                shown.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => {
+                      setStudentId(r.id);
+                      setStudentName(r.name);
+                      setError("");
+                      rememberSelection(r.id, r.name, pin);
+                    }}
+                    style={{
+                      display: "block",
+                      width: "100%",
+                      textAlign: "left",
+                      padding: "0.6rem 0.75rem",
+                      border: "none",
+                      borderBottom: "1px solid #f3f4f6",
+                      cursor: "pointer",
+                      background:
+                        studentId === r.id ? "#dbeafe" : "transparent",
+                      fontWeight: studentId === r.id ? 700 : 400,
+                    }}
+                  >
+                    {r.stt}. {r.name}
+                    {studentId === r.id ? " ✓" : ""}
+                  </button>
+                ))
+              )}
+            </div>
+            <div style={{ marginTop: "1rem" }}>
+              <button
+                className="btn btn-primary"
+                onClick={() => void fetchInfo()}
+                disabled={loading || !studentId}
+              >
+                {loading
+                  ? "Đang kiểm tra…"
+                  : studentId
+                    ? `Xem thông tin lượt làm — ${studentName}`
+                    : "Hãy chọn tên của em"}
+              </button>
+            </div>
+          </>
+        )}
       </div>
     );
   }

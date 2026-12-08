@@ -19,7 +19,7 @@ interface ExamItem {
 interface ClassItem {
   id: number;
   name: string;
-  accessCode: string;
+  hasPin: boolean;
   studentCount: number;
 }
 
@@ -37,15 +37,6 @@ interface RoomItem {
   shuffleAnswers: boolean;
   examTitle: string;
   className: string;
-}
-
-function randomCode(length = 6): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let out = "";
-  for (let i = 0; i < length; i++) {
-    out += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return out;
 }
 
 function roomStatus(r: RoomItem): { label: string; cls: string } {
@@ -78,7 +69,6 @@ export default function AssignManager() {
   const [maxAttempts, setMaxAttempts] = useState(1);
   const [openAt, setOpenAt] = useState("");
   const [closeAt, setCloseAt] = useState("");
-  const [code, setCode] = useState("");
   const [shuffleQ, setShuffleQ] = useState(false);
   const [shuffleA, setShuffleA] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -173,7 +163,6 @@ export default function AssignManager() {
           maxAttempts,
           openAt: openAt ? new Date(openAt).toISOString() : null,
           closeAt: closeAt ? new Date(closeAt).toISOString() : null,
-          code: code.trim() || undefined,
           shuffleQuestions: shuffleQ,
           shuffleAnswers: shuffleA,
         }),
@@ -184,9 +173,8 @@ export default function AssignManager() {
         return;
       }
       setNotice(
-        `Đã tạo phòng thi "${data.room.name}" — mã ${data.room.code}. Học sinh vào bằng link /thi/${data.room.code}.`
+        `Đã tạo phòng thi "${data.room.name}". Học sinh vào trang chủ, nhập mã PIN của lớp là thấy phòng thi này.`
       );
-      setCode("");
       await loadRooms();
     } catch {
       setError("Không kết nối được máy chủ.");
@@ -259,7 +247,7 @@ export default function AssignManager() {
   }
 
   async function copyLink(r: RoomItem) {
-    const url = `${window.location.origin}/thi/${r.code}`;
+    const url = `${window.location.origin}/thi`;
     try {
       await navigator.clipboard.writeText(url);
       setCopied(r.code);
@@ -344,7 +332,7 @@ export default function AssignManager() {
                     : undefined
                 }
               >
-                {c.name} ({c.studentCount} HS)
+                {c.name} ({c.studentCount} HS){c.hasPin ? "" : " — chưa có PIN"}
               </button>
             ))}
           </div>
@@ -352,6 +340,14 @@ export default function AssignManager() {
         {selectedClass && (
           <p style={{ marginTop: "0.5rem" }}>
             Đã chọn lớp: <strong>{selectedClass.name}</strong>
+          </p>
+        )}
+        {selectedClass && !selectedClass.hasPin && (
+          <p className="alert alert-warn">
+            Lớp {selectedClass.name} chưa có mã PIN vào lớp nên học sinh chưa
+            vào thi được. Thầy vào mục{" "}
+            <a href="/admin/classes">Lớp &amp; Học sinh</a> đặt mã PIN cho lớp
+            trước, rồi quay lại giao đề.
           </p>
         )}
       </div>
@@ -415,25 +411,6 @@ export default function AssignManager() {
               onChange={(e) => setCloseAt(e.target.value)}
             />
           </div>
-          <div>
-            <label className="label">Mã phòng thi</label>
-            <div className="form-row" style={{ gap: "0.4rem" }}>
-              <input
-                className="input"
-                value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase())}
-                placeholder="Để trống để tự sinh"
-              />
-              <button
-                type="button"
-                className="btn"
-                style={{ flex: "0 0 auto" }}
-                onClick={() => setCode(randomCode(6))}
-              >
-                Tạo mã
-              </button>
-            </div>
-          </div>
         </div>
         <label className="checkbox-row">
           <input
@@ -455,7 +432,7 @@ export default function AssignManager() {
           <button
             className="btn btn-primary"
             onClick={createRoom}
-            disabled={creating || !selectedExamId || !selectedClassId}
+            disabled={creating || !selectedExamId || !selectedClassId || !selectedClass?.hasPin}
           >
             {creating ? "Đang tạo..." : "Tạo phòng thi & Giao đề"}
           </button>
@@ -566,7 +543,6 @@ export default function AssignManager() {
                 <th>Phòng thi</th>
                 <th>Đề thi</th>
                 <th>Lớp</th>
-                <th>Mã</th>
                 <th>Trạng thái</th>
                 <th></th>
               </tr>
@@ -588,14 +564,11 @@ export default function AssignManager() {
                     <td>{r.examTitle}</td>
                     <td>{r.className}</td>
                     <td>
-                      <code>{r.code}</code>
-                    </td>
-                    <td>
                       <span className={`badge ${st.cls}`}>{st.label}</span>
                     </td>
                     <td style={{ whiteSpace: "nowrap" }}>
                       <button className="btn btn-sm" onClick={() => copyLink(r)}>
-                        {copied === r.code ? "Đã sao chép ✓" : "Sao chép link"}
+                        {copied === r.code ? "Đã sao chép ✓" : "Sao chép link vào lớp"}
                       </button>{" "}
                       <button className="btn btn-sm" onClick={() => startEdit(r)}>
                         Sửa cài đặt

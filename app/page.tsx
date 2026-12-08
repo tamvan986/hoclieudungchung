@@ -1,114 +1,20 @@
 import Link from "next/link";
-import { and, desc, eq, gte, isNull, lte, or } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { getSession } from "@/lib/auth";
 import { getDb, isDbConfigured } from "@/lib/db";
 import { classes, exams, rooms, students, submissions, teachers } from "@/lib/db/schema";
 import GeminiKeyForm from "@/components/GeminiKeyForm";
-import { fmtDateTimeVN, maxAttemptsLabel } from "@/lib/exam-window";
+import PinEntry from "@/components/PinEntry";
 
 export const dynamic = "force-dynamic";
 
-function fmtTime(d: Date | null): string {
-  return fmtDateTimeVN(d);
-}
-
-interface OpenRoom {
-  id: number;
-  name: string;
-  code: string;
-  subject: string;
-  grade: string;
-  durationMinutes: number;
-  maxAttempts: number;
-  openAt: Date | null;
-  closeAt: Date | null;
-}
-
-async function getOpenRooms(): Promise<OpenRoom[]> {
-  if (!isDbConfigured()) return [];
-  try {
-    const db = getDb();
-    const now = new Date();
-    const rows = await db
-      .select()
-      .from(rooms)
-      .where(
-        and(
-          or(isNull(rooms.openAt), lte(rooms.openAt, now)),
-          or(isNull(rooms.closeAt), gte(rooms.closeAt, now))
-        )
-      )
-      .orderBy(desc(rooms.openAt));
-    const examRows = await db.select().from(exams);
-    const examById = new Map(examRows.map((e) => [e.id, e]));
-    return rows.map((r) => {
-      const e = examById.get(r.examId);
-      return {
-        id: r.id,
-        name: r.name,
-        code: r.code,
-        subject: e?.subject ?? "—",
-        grade: e?.grade ?? "",
-        durationMinutes: r.durationMinutes,
-        maxAttempts: r.maxAttempts,
-        openAt: r.openAt,
-        closeAt: r.closeAt,
-      };
-    });
-  } catch {
-    return [];
-  }
-}
-
 export default async function HomePage() {
   const session = await getSession();
-  const openRooms = await getOpenRooms();
 
+  // Học sinh chỉ nhập mã PIN vào lớp; không liệt kê phòng/mã công khai.
   const roomsSection = (
     <section className="card">
-      <h2>Phòng thi dành cho Học sinh</h2>
-      {openRooms.length === 0 ? (
-        <p className="muted">Hiện chưa có phòng thi nào đang mở.</p>
-      ) : (
-        <table className="tbl">
-          <thead>
-            <tr>
-              <th>Phòng thi</th>
-              <th>Môn</th>
-              <th>Thời gian</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {openRooms.map((r) => (
-              <tr key={r.id}>
-                <td>
-                  <strong>{r.name}</strong>
-                  <br />
-                  <span className="muted" style={{ fontSize: "0.85rem" }}>
-                    Mã: {r.code} — thời hạn {r.durationMinutes} phút · tối đa{" "}
-                    {maxAttemptsLabel(r.maxAttempts)}
-                  </span>
-                </td>
-                <td>
-                  {r.subject}
-                  {r.grade ? ` — Khối ${r.grade}` : ""}
-                </td>
-                <td>
-                  Mở từ: {fmtTime(r.openAt)}
-                  <br />
-                  Đóng lúc: {fmtTime(r.closeAt)}
-                </td>
-                <td>
-                  <Link href={`/thi/${r.code}`} className="btn btn-sm btn-primary">
-                    Vào thi
-                  </Link>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <PinEntry />
     </section>
   );
 
@@ -128,7 +34,7 @@ export default async function HomePage() {
               Đăng nhập giáo viên
             </Link>
             <a href="#phong-thi" className="btn">
-              Xem phòng thi đang mở
+              Vào lớp thi bằng mã PIN
             </a>
             <Link href="/thi-thu" className="btn">
               Đề thi thử
@@ -240,7 +146,7 @@ export default async function HomePage() {
         </Link>
         <Link href="/admin/exams/assign" className="func-card">
           <div className="t">Giao đề &amp; Phòng thi</div>
-          <div className="d">Chọn đề, chọn lớp, cài đặt thời gian và mã phòng thi.</div>
+          <div className="d">Chọn đề, chọn lớp, cài đặt thời gian; học sinh vào bằng mã PIN của lớp.</div>
         </Link>
         <Link href="/admin/materials" className="func-card">
           <div className="t">Kho học liệu</div>

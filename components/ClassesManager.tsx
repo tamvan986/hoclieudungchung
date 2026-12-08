@@ -6,8 +6,13 @@ import * as XLSX from "xlsx";
 interface ClassItem {
   id: number;
   name: string;
-  accessCode: string;
+  hasPin: boolean;
   studentCount: number;
+}
+
+/** PIN ngẫu nhiên 4 số cho nút tạo nhanh. */
+function randomPin(): string {
+  return String(1000 + Math.floor(Math.random() * 9000));
 }
 
 interface StudentItem {
@@ -40,8 +45,14 @@ export default function ClassesManager() {
   const [notice, setNotice] = useState("");
 
   const [newName, setNewName] = useState("");
-  const [newCode, setNewCode] = useState("");
+  const [newPin, setNewPin] = useState("");
+  const [showNewPin, setShowNewPin] = useState(false);
   const [creating, setCreating] = useState(false);
+
+  // Mã PIN của lớp đang chọn
+  const [pinInput, setPinInput] = useState("");
+  const [showPinInput, setShowPinInput] = useState(false);
+  const [savingPin, setSavingPin] = useState(false);
 
   const [selected, setSelected] = useState<ClassItem | null>(null);
   const [students, setStudents] = useState<StudentItem[]>([]);
@@ -103,13 +114,22 @@ export default function ClassesManager() {
   async function createClass(e: React.FormEvent) {
     e.preventDefault();
     if (!newName.trim()) return;
+    if (!/^\d{4,6}$/.test(newPin.trim())) {
+      setError(
+        "Thầy đặt mã PIN vào lớp gồm 4 đến 6 chữ số. Học sinh chỉ nhập mã PIN này để vào lớp."
+      );
+      return;
+    }
     setCreating(true);
     setError("");
     try {
       const res = await fetch("/api/classes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: newName.trim(), accessCode: newCode.trim() }),
+        body: JSON.stringify({
+          name: newName.trim(),
+          pin: newPin.trim(),
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -117,8 +137,9 @@ export default function ClassesManager() {
         return;
       }
       setNewName("");
-      setNewCode("");
-      setNotice(`Đã tạo lớp "${data.class.name}" (mã: ${data.class.accessCode}).`);
+      const pinNote = ` Mã PIN vào lớp: ${newPin.trim()} — thầy báo mã này cho học sinh, các em chỉ nhập PIN là vào đúng lớp.`;
+      setNewPin("");
+      setNotice(`Đã tạo lớp "${data.class.name}".${pinNote}`);
       await loadClasses();
     } catch {
       setError("Không kết nối được máy chủ.");
@@ -144,6 +165,41 @@ export default function ClassesManager() {
       await loadClasses();
     } catch {
       setError("Không kết nối được máy chủ.");
+    }
+  }
+
+  async function savePin(pin: string) {
+    if (!selected) return;
+    if (!/^\d{4,6}$/.test(pin)) {
+      setError("Mã PIN vào lớp phải gồm 4 đến 6 chữ số.");
+      return;
+    }
+    setSavingPin(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/classes/${selected.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.error || "Không lưu được mã PIN.");
+        return;
+      }
+      const hasPin = Boolean(data.hasPin);
+      setSelected({ ...selected, hasPin });
+      setClasses((cs) =>
+        cs.map((c) => (c.id === selected.id ? { ...c, hasPin } : c))
+      );
+      setPinInput("");
+      setNotice(
+        `Đã đặt mã PIN vào lớp "${selected.name}": ${pin}. Thầy báo PIN này cho học sinh của lớp; các em chỉ nhập PIN là vào đúng lớp rồi chọn tên trong danh sách.`
+      );
+    } catch {
+      setError("Không kết nối được máy chủ.");
+    } finally {
+      setSavingPin(false);
     }
   }
 
@@ -317,17 +373,50 @@ export default function ClassesManager() {
               />
             </div>
             <div>
-              <label className="label">Mã truy cập lớp (để trống để tự sinh)</label>
-              <input
-                className="input"
-                value={newCode}
-                onChange={(e) => setNewCode(e.target.value.toUpperCase())}
-                placeholder="Ví dụ: 12A1-2026"
-              />
+              <label className="label">
+                Mã PIN vào lớp (bắt buộc — học sinh chỉ nhập mã này)
+              </label>
+              <div style={{ display: "flex", gap: "0.5rem" }}>
+                <input
+                  className="input"
+                  type={showNewPin ? "text" : "password"}
+                  value={newPin}
+                  onChange={(e) =>
+                    setNewPin(e.target.value.replace(/\D/g, "").slice(0, 6))
+                  }
+                  placeholder="4–6 số, mỗi lớp một mã khác nhau"
+                  inputMode="numeric"
+                  autoComplete="off"
+                />
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ flex: "0 0 auto" }}
+                  onClick={() => setShowNewPin((v) => !v)}
+                >
+                  {showNewPin ? "Ẩn" : "Hiện"}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ flex: "0 0 auto" }}
+                  onClick={() => {
+                    setNewPin(randomPin());
+                    setShowNewPin(true);
+                  }}
+                >
+                  Tạo ngẫu nhiên
+                </button>
+              </div>
+              <p className="muted" style={{ marginTop: "0.25rem" }}>
+                Mỗi lớp một mã PIN khác nhau. Học sinh nhập PIN là vào đúng
+                lớp, không cần mã nào khác. Thầy báo PIN cho học sinh của lớp;
+                đổi PIN được ở dưới sau khi tạo lớp.
+              </p>
             </div>
           </div>
           <div style={{ marginTop: "0.75rem" }}>
-            <button className="btn btn-primary" type="submit" disabled={creating || !newName.trim()}>
+            <button className="btn btn-primary" type="submit" disabled={creating || !newName.trim() || newPin.trim().length < 4}>
               {creating ? "Đang tạo..." : "Tạo lớp"}
             </button>
           </div>
@@ -345,7 +434,7 @@ export default function ClassesManager() {
             <thead>
               <tr>
                 <th>Lớp</th>
-                <th>Mã truy cập</th>
+                <th>Mã PIN</th>
                 <th>Học sinh</th>
                 <th></th>
               </tr>
@@ -362,9 +451,7 @@ export default function ClassesManager() {
                       {c.name}
                     </button>
                   </td>
-                  <td>
-                    <code>{c.accessCode}</code>
-                  </td>
+                  <td>{c.hasPin ? "Đã đặt PIN" : "Chưa đặt — cần đặt PIN"}</td>
                   <td>{c.studentCount}</td>
                   <td>
                     <button className="btn btn-sm" onClick={() => loadStudents(c)}>
@@ -389,6 +476,64 @@ export default function ClassesManager() {
               ({students.length} học sinh)
             </span>
           </h2>
+          <div
+            style={{
+              border: "1px solid #e5e7eb",
+              borderRadius: "8px",
+              padding: "0.75rem",
+              marginBottom: "1rem",
+            }}
+          >
+            <strong>Mã PIN vào lớp (bắt buộc — học sinh chỉ nhập mã này)</strong>
+            <p className="muted" style={{ margin: "0.25rem 0 0.5rem" }}>
+              {selected.hasPin
+                ? "Học sinh nhập mã PIN này là vào đúng lớp, chọn tên trong danh sách rồi vào phòng thi đang mở. Vì lý do bảo mật, trang không hiện lại PIN cũ — thầy nhập PIN mới để đổi, rồi báo lại cho học sinh."
+                : "Lớp chưa có mã PIN nên học sinh chưa vào thi được. Thầy đặt PIN 4–6 số (khác PIN của các lớp khác) rồi báo cho học sinh của lớp."}
+            </p>
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              <input
+                className="input"
+                type={showPinInput ? "text" : "password"}
+                value={pinInput}
+                onChange={(e) =>
+                  setPinInput(e.target.value.replace(/\D/g, "").slice(0, 6))
+                }
+                placeholder="Nhập PIN mới (4–6 số)"
+                inputMode="numeric"
+                autoComplete="off"
+                style={{ maxWidth: "220px" }}
+              />
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setShowPinInput((v) => !v)}
+              >
+                {showPinInput ? "Ẩn" : "Hiện"}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setPinInput(randomPin());
+                  setShowPinInput(true);
+                }}
+              >
+                Tạo PIN ngẫu nhiên
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={savingPin || pinInput.length < 4}
+                onClick={() => void savePin(pinInput)}
+              >
+                {savingPin
+                  ? "Đang lưu..."
+                  : selected.hasPin
+                    ? "Đổi PIN"
+                    : "Đặt PIN"}
+              </button>
+            </div>
+          </div>
           <form onSubmit={addStudent}>
             <div className="form-row">
               <input

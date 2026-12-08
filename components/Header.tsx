@@ -12,6 +12,7 @@ export default async function Header() {
         <nav className="main-nav">
           <Link href="/">Trang chủ</Link>
           <Link href="/hoc-lieu">Kho học liệu</Link>
+          <Link href="/thi">Vào lớp thi</Link>
           <Link href="/thi-thu">Thi thử</Link>
           {session && (
             <>

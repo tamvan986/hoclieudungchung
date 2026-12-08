@@ -13,6 +13,7 @@ import {
   windowState,
 } from "@/lib/exam-window";
 import { scoreSubmission } from "@/lib/scoring";
+import { checkClassPin, pickRosterStudent } from "@/lib/room-access";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,8 @@ function dbError() {
 }
 
 /**
- * POST /api/rooms/[code]/exam  { studentName, className }
+ * POST /api/rooms/[code]/exam  { studentId, pin? } — studentId là học sinh
+ * chọn từ danh sách lớp (sau khi qua mã PIN lớp nếu lớp có đặt PIN).
  * Đây là lúc học sinh bấm "Bắt đầu": server ghi giờ bắt đầu lượt làm
  * (submissions.started_at, submitted_at = null = đang làm) và phát đề đã
  * xáo (nếu phòng bật xáo). Hạn nộp = min(bắt đầu + thời hạn, giờ đóng).
@@ -47,17 +49,12 @@ export async function POST(
   if (!isDbConfigured()) return dbError();
   const { code } = await params;
 
-  let body: { studentName?: string; className?: string };
+  let body: { studentId?: number; pin?: string };
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "Body JSON không hợp lệ." }, { status: 400 });
   }
-  const studentName = (body.studentName ?? "").trim();
-  if (!studentName) {
-    return NextResponse.json({ error: "Vui lòng nhập họ tên." }, { status: 400 });
-  }
-  const className = (body.className ?? "").trim();
 
   let db;
   try {
@@ -105,7 +102,21 @@ export async function POST(
     .from(classes)
     .where(eq(classes.id, room.classId))
     .limit(1);
-  const roomClass = classRows[0];
+  const roomClass = classRows[0] ?? null;
+
+  // Mã PIN của lớp + chọn tên từ danh sách lớp (không gõ tay).
+  const pinCheck = await checkClassPin(req, room, roomClass, body.pin);
+  if (!pinCheck.ok) {
+    return NextResponse.json(
+      { error: pinCheck.error, pinRequired: true, pinNotSet: pinCheck.pinNotSet ?? false },
+      { status: pinCheck.status }
+    );
+  }
+  const pick = await pickRosterStudent(db, room, body.studentId);
+  if (!pick.ok) {
+    return NextResponse.json({ error: pick.error }, { status: pick.status });
+  }
+  const studentName = pick.canonicalName;
 
   const now = new Date();
   const state = windowState(room.openAt, room.closeAt, now);
@@ -241,7 +252,7 @@ export async function POST(
       openAt: room.openAt,
       closeAt: room.closeAt,
       maxAttempts: room.maxAttempts,
-      className: roomClass?.name ?? className,
+      className: roomClass?.name ?? "",
     },
     exam: {
       title: exam.title,

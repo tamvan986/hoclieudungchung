@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getDb, isDbConfigured } from "@/lib/db";
-import { exams, rooms, submissions } from "@/lib/db/schema";
+import { classes, exams, rooms, submissions } from "@/lib/db/schema";
+import { checkClassPin, pickRosterStudent } from "@/lib/room-access";
 import { hashString, unshuffleStudentAnswers } from "@/lib/shuffle";
 import { scoreSubmission } from "@/lib/scoring";
 import { studentKey } from "@/lib/mock";
@@ -21,7 +22,7 @@ function dbError() {
 }
 
 /**
- * POST /api/rooms/[code]/submit  { studentName, className, answers }
+ * POST /api/rooms/[code]/submit  { studentId, pin?, answers }
  * Nộp lượt đang làm dở (dòng submissions có submitted_at = null, do
  * POST .../exam tạo khi học sinh bấm "Bắt đầu"). Hạn nộp =
  * min(bắt đầu + thời hạn, giờ đóng phòng) + 2 phút ân hạn mạng.
@@ -36,15 +37,11 @@ export async function POST(
   if (!isDbConfigured()) return dbError();
   const { code } = await params;
 
-  let body: { studentName?: string; className?: string; answers?: StudentAnswers };
+  let body: { studentId?: number; pin?: string; answers?: StudentAnswers };
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "Body JSON không hợp lệ." }, { status: 400 });
-  }
-  const studentName = (body.studentName ?? "").trim();
-  if (!studentName) {
-    return NextResponse.json({ error: "Vui lòng nhập họ tên." }, { status: 400 });
   }
   const answers: StudentAnswers = body.answers ?? {};
 
@@ -88,6 +85,27 @@ export async function POST(
   if (exam.status !== "published") {
     return NextResponse.json({ error: "Đề thi chưa được phát hành." }, { status: 403 });
   }
+
+  const classRows = await db
+    .select()
+    .from(classes)
+    .where(eq(classes.id, room.classId))
+    .limit(1);
+  const roomClass = classRows[0] ?? null;
+
+  // Mã PIN của lớp + chọn tên từ danh sách lớp (không gõ tay).
+  const pinCheck = await checkClassPin(req, room, roomClass, body.pin);
+  if (!pinCheck.ok) {
+    return NextResponse.json(
+      { error: pinCheck.error, pinRequired: true, pinNotSet: pinCheck.pinNotSet ?? false },
+      { status: pinCheck.status }
+    );
+  }
+  const pick = await pickRosterStudent(db, room, body.studentId);
+  if (!pick.ok) {
+    return NextResponse.json({ error: pick.error }, { status: pick.status });
+  }
+  const studentName = pick.canonicalName;
 
   const now = new Date();
   if (room.openAt && now < room.openAt) {

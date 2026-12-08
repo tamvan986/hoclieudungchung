@@ -1,4 +1,4 @@
-// POST /api/rooms/[code]/info { studentName }
+// POST /api/rooms/[code]/info { studentId, pin? }
 // Xem thông tin lượt làm TRƯỚC khi bắt đầu: thời hạn, khung giờ mở/đóng,
 // số lần đã làm/tối đa, có lượt đang làm dở không. KHÔNG ghi lượt mới,
 // KHÔNG tính giờ — đồng hồ chỉ chạy khi học sinh bấm "Bắt đầu"
@@ -8,6 +8,7 @@ import { eq } from "drizzle-orm";
 import { getDb, isDbConfigured } from "@/lib/db";
 import { classes, exams, rooms, submissions } from "@/lib/db/schema";
 import { studentKey } from "@/lib/mock";
+import { checkClassPin, pickRosterStudent } from "@/lib/room-access";
 import { buildAttemptInfo } from "@/lib/exam-window";
 
 export const dynamic = "force-dynamic";
@@ -27,9 +28,6 @@ export async function POST(
     );
   const { code } = await params;
   const body = await req.json().catch(() => ({}));
-  const studentName =
-    typeof body?.studentName === "string" ? body.studentName.trim() : "";
-  if (!studentName) return err("Vui lòng nhập họ tên.", 400);
 
   const db = getDb();
   let room;
@@ -63,6 +61,18 @@ export async function POST(
     .from(classes)
     .where(eq(classes.id, room.classId))
     .limit(1);
+  const roomClass = classRows[0] ?? null;
+
+  // Mã PIN của lớp + chọn tên từ danh sách lớp (không gõ tay).
+  const pinCheck = await checkClassPin(req, room, roomClass, body?.pin);
+  if (!pinCheck.ok)
+    return NextResponse.json(
+      { error: pinCheck.error, pinRequired: true, pinNotSet: pinCheck.pinNotSet ?? false },
+      { status: pinCheck.status }
+    );
+  const pick = await pickRosterStudent(db, room, body?.studentId);
+  if (!pick.ok) return err(pick.error, pick.status);
+  const studentName = pick.canonicalName;
 
   const key = studentKey(studentName, "");
   const all = await db
@@ -96,7 +106,8 @@ export async function POST(
     info: {
       ...info,
       roomName: room.name,
-      className: classRows[0]?.name ?? "",
+      className: roomClass?.name ?? "",
+      studentName,
     },
   });
 }
