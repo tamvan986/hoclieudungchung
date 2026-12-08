@@ -821,6 +821,7 @@ interface SimpleLine {
   thick: boolean;
   dashed: boolean;
   fill: boolean;
+  smooth?: boolean;
 }
 interface SimpleRect {
   x1: number;
@@ -878,16 +879,22 @@ const COORD_RE = /\(\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)\s*\)/g;
  *  Trả null nếu nhãn chứa công thức phức tạp (\frac, \sqrt, vectơ...). */
 function nodeTextToPlain(raw: string): string | null {
   let s = raw.trim();
-  if (/\\(frac|dfrac|sqrt|vec|overrightarrow|sum|int|lim|begin|end)\b/.test(s)) {
+  if (/\\(frac|dfrac|sqrt|sum|int|lim|begin|end)\b/.test(s)) {
     return null;
   }
   s = s.replace(/\$/g, "");
+  // Vectơ: \vec{F} -> F⃗ (mũi tên tổ hợp), \overrightarrow{AB} -> AB⃗.
+  s = s.replace(/\\(?:vec|overrightarrow)\s*\{([^{}]*)\}/g, "$1\u20D7");
+  s = s.replace(/\\vec\s*([a-zA-Z])/g, "$1\u20D7");
   const greek: Record<string, string> = {
     alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε",
     theta: "θ", lambda: "λ", mu: "μ", pi: "π", sigma: "σ", phi: "φ",
     omega: "ω", infty: "∞", pm: "±", mp: "∓", leq: "≤", geq: "≥",
     neq: "≠", approx: "≈", cdot: "·", times: "×", div: "÷",
     rightarrow: "→", leftarrow: "←", Rightarrow: "⇒", in: "∈",
+    nearrow: "↗", searrow: "↘", nwarrow: "↖", swarrow: "↙",
+    uparrow: "↑", downarrow: "↓", to: "→", sim: "~", ge: "≥", le: "≤",
+    ne: "≠", cdotp: "·", ell: "ℓ", Re: "ℜ", Im: "ℑ",
     subset: "⊂", cup: "∪", cap: "∩", emptyset: "∅", perp: "⊥",
     parallel: "∥", angle: "∠", triangle: "△", degree: "°",
   };
@@ -962,7 +969,7 @@ function parseCoords(s: string): [number, number][] {
  */
 export function parseSimpleTikz(code: string): SimpleFigure | null {
   const body = stripTikzWrapper(stripComments(code));
-  if (/\\(begin|plot|addplot|foreach|clip|shade|pattern)\b/.test(body)) {
+  if (/\\(begin|addplot|foreach|clip|shade|pattern)\b/.test(body)) {
     return null;
   }
   const fig: SimpleFigure = {
@@ -1067,6 +1074,46 @@ export function parseSimpleTikz(code: string): SimpleFigure | null {
       rest = rest.slice(0, tailNodeM.index).trim();
     }
 
+    // Đồ thị qua các điểm: plot coordinates {(x1,y1) (x2,y2) ...}
+    // (có thể đứng sau điểm bắt đầu). Vẽ đường cong trơn qua các điểm.
+    const plotCoordM = /\bplot\s+coordinates\s*\{([\s\S]*)\}\s*$/.exec(rest);
+    if (plotCoordM) {
+      const pts = parseCoords(plotCoordM[1]);
+      if (pts.length < 2) return null;
+      fig.lines.push({
+        pts, arrowStart, arrowEnd, thick, dashed,
+        fill: false, smooth: true,
+      });
+      continue;
+    }
+    if (/\bplot\b/.test(rest)) return null;
+
+    // Cung tròn/elip: điểm arc (gócĐầu:gócCuối:bánKính)
+    // hoặc arc (gócĐầu:gócCuối:rx and ry). Điểm đầu là điểm trên cung
+    // tại góc đầu; tâm suy ra từ đó. Lấy mẫu thành đường gấp khúc mịn.
+    const arcM = /\barc\s*\(\s*(-?[\d.]+)\s*:\s*(-?[\d.]+)\s*:\s*(-?[\d.]+)(?:pt|mm|cm)?(?:\s+and\s+(-?[\d.]+)(?:pt|mm|cm)?)?\s*\)/.exec(rest);
+    if (arcM) {
+      const start = readPoint(rest, 0, null);
+      if (!start) return null;
+      const a1 = (Number(arcM[1]) * Math.PI) / 180;
+      const a2 = (Number(arcM[2]) * Math.PI) / 180;
+      const rx = Number(arcM[3]);
+      const ry = arcM[4] !== undefined ? Number(arcM[4]) : rx;
+      if (!(rx > 0) || !(ry > 0)) return null;
+      const cx = start.pt[0] - rx * Math.cos(a1);
+      const cy = start.pt[1] - ry * Math.sin(a1);
+      const steps = Math.max(12, Math.ceil(Math.abs(a2 - a1) / (Math.PI / 36)));
+      const pts: [number, number][] = [];
+      for (let k = 0; k <= steps; k++) {
+        const a = a1 + ((a2 - a1) * k) / steps;
+        pts.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
+      }
+      fig.lines.push({
+        pts, arrowStart, arrowEnd, thick, dashed, fill: false,
+      });
+      continue;
+    }
+
     // Hình chữ nhật: điểm rectangle điểm.
     const rectIdx = rest.indexOf("rectangle");
     if (rectIdx > 0 && cmd !== "fill") {
@@ -1144,12 +1191,21 @@ export function parseSimpleTikz(code: string): SimpleFigure | null {
       fill: wantFill && closed,
     });
     if (tailLabel && tailLabel.text) {
-      const mid = pts[Math.floor(pts.length / 2)];
-      const a = pts[Math.max(0, Math.floor(pts.length / 2) - (pts.length % 2 === 0 ? 1 : 0))];
-      fig.nodes.push({
-        x: (a[0] + mid[0]) / 2, y: (a[1] + mid[1]) / 2,
-        text: tailLabel.text, pos: tailLabel.pos ?? "above",
-      });
+      if (arrowEnd && pts.length === 2) {
+        // Nhãn trục tọa độ: đặt ở đầu mũi tên, không đặt giữa trục.
+        const end = pts[pts.length - 1];
+        fig.nodes.push({
+          x: end[0], y: end[1],
+          text: tailLabel.text, pos: tailLabel.pos ?? "above",
+        });
+      } else {
+        const mid = pts[Math.floor(pts.length / 2)];
+        const a = pts[Math.max(0, Math.floor(pts.length / 2) - (pts.length % 2 === 0 ? 1 : 0))];
+        fig.nodes.push({
+          x: (a[0] + mid[0]) / 2, y: (a[1] + mid[1]) / 2,
+          text: tailLabel.text, pos: tailLabel.pos ?? "above",
+        });
+      }
     }
   }
   const total =
@@ -1211,9 +1267,27 @@ export function tikzSimpleToSvg(code: string): string | null {
     );
   }
   for (const l of fig.lines) {
-    const d = l.pts
-      .map(([x, y], i) => `${i === 0 ? "M" : "L"}${X(x).toFixed(1)},${Y(y).toFixed(1)}`)
-      .join(" ");
+    let d: string;
+    if (l.smooth && l.pts.length > 2) {
+      // Đường cong trơn qua các điểm (Catmull-Rom -> Bezier bậc ba).
+      const P = l.pts.map(([x, y]) => [X(x), Y(y)] as [number, number]);
+      d = `M${P[0][0].toFixed(1)},${P[0][1].toFixed(1)}`;
+      for (let i = 0; i < P.length - 1; i++) {
+        const p0 = P[Math.max(0, i - 1)];
+        const p1 = P[i];
+        const p2 = P[i + 1];
+        const p3 = P[Math.min(P.length - 1, i + 2)];
+        const c1x = p1[0] + (p2[0] - p0[0]) / 6;
+        const c1y = p1[1] + (p2[1] - p0[1]) / 6;
+        const c2x = p2[0] - (p3[0] - p1[0]) / 6;
+        const c2y = p2[1] - (p3[1] - p1[1]) / 6;
+        d += ` C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+      }
+    } else {
+      d = l.pts
+        .map(([x, y], i) => `${i === 0 ? "M" : "L"}${X(x).toFixed(1)},${Y(y).toFixed(1)}`)
+        .join(" ");
+    }
     parts.push(
       `<path d="${d}" fill="${l.fill ? "rgba(37,99,235,0.08)" : "none"}" stroke="#1f2937" stroke-width="${l.thick ? 2.2 : 1.5}" stroke-linejoin="round" stroke-linecap="round"` +
         (l.dashed ? ` stroke-dasharray="6 4"` : "") +

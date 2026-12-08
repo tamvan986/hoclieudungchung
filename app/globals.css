@@ -415,3 +415,29 @@ pre.code {
   overflow-x: auto;
   font-size: 0.85rem;
 }
+
+/* Hình vẽ TikZ trong câu hỏi: SVG vẽ tại chỗ hoặc iframe TikZJax. */
+.tikz-figure {
+  margin: 0.6rem 0;
+  text-align: center;
+}
+.tikz-figure svg {
+  max-width: 100%;
+  height: auto;
+}
+.tikz-figure iframe {
+  display: block;
+  margin: 0 auto;
+}
+.tikz-figure details {
+  text-align: left;
+  margin-top: 0.4rem;
+}
+.tikz-figure details summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: #6b7280;
+}
+.tikz-figure pre.code {
+  text-align: left;
+}
