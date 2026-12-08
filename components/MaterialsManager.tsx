@@ -4,7 +4,7 @@
 // trình duyệt (không qua server nên file lớn không bị chặn 4,5 MB).
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { upload } from "@vercel/blob/client";
+import { uploadPresigned } from "@vercel/blob/client";
 import { GRADES } from "@/lib/exam-types";
 
 interface Material {
@@ -129,8 +129,10 @@ export default function MaterialsManager() {
     try {
       let blob: { url: string };
       try {
-        setStatus("Đang tải file lên kho…");
-        blob = await upload(`hoc-lieu/${file.name}`, file, {
+        setStatus("Đang tải file thẳng lên kho…");
+        // Presigned URL: dùng được với kho Blob kết nối OIDC (không cần
+        // read-write token) nên file lớn cũng tải thẳng được.
+        blob = await uploadPresigned(`hoc-lieu/${file.name}`, file, {
           access: "public",
           handleUploadUrl: "/api/materials/upload",
         });
@@ -138,7 +140,7 @@ export default function MaterialsManager() {
         if (file.size > 4 * 1024 * 1024) {
           const reason = await diagnoseUploadError();
           throw new Error(
-            `${reason} File này lớn hơn 4 MB nên không đi qua đường tải dự phòng được.`
+            `${reason} File này lớn hơn 4 MB nên không đi qua đường tải dự phòng được. Nếu lỗi còn lặp lại, thầy kiểm tra kho Blob trên Vercel đã kết nối với project hoclieudungchung (kiểu OIDC) và đã Redeploy bản mới nhất chưa; hoặc thêm biến BLOB_READ_WRITE_TOKEN trong Settings → Environment Variables (Production) rồi Redeploy.`
           );
         }
         setStatus(

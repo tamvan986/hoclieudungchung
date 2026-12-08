@@ -1,6 +1,6 @@
 // POST /api/materials/upload-server — đường dự phòng tải học liệu qua máy
-// chủ khi tải thẳng từ trình duyệt (client token) thất bại, ví dụ token
-// của kho Blob đã xóa còn sót trong bản triển khai. File đi qua hàm
+// chủ khi tải thẳng từ trình duyệt (presigned URL) thất bại.
+// put() xác thực qua OIDC (BLOB_STORE_ID) hoặc read-write token, SDK tự chọn. File đi qua hàm
 // serverless nên tối đa 4 MB (trần request của Vercel là 4,5 MB).
 // Chỉ giáo viên đã đăng nhập mới tải được.
 import { put } from "@vercel/blob";
@@ -10,13 +10,14 @@ import {
   BLOB_NOT_CONFIGURED_MESSAGE,
   MATERIAL_ALLOWED_TYPES,
   SERVER_UPLOAD_MAX_BYTES,
+  blobConfigured,
 } from "@/lib/material-upload";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
-  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+  if (!blobConfigured()) {
     return NextResponse.json(
       { error: BLOB_NOT_CONFIGURED_MESSAGE },
       { status: 503 }

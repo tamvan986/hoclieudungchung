@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { del } from "@vercel/blob";
 import { materials } from "@/lib/db/schema";
 import { MATERIAL_VISIBILITIES, normalizeVisibility } from "@/lib/sharing";
+import { blobConfigured } from "@/lib/material-upload";
 import {
   errorResponse,
   isErrorResponse,
@@ -72,8 +73,9 @@ export async function DELETE(
   if (!found)
     return errorResponse("Không tìm thấy học liệu hoặc không phải của bạn.", 404);
   await db.delete(materials).where(eq(materials.id, id));
-  // Xóa file trên Blob nếu có token; lỗi xóa file không chặn việc xóa bản ghi.
-  if (process.env.BLOB_READ_WRITE_TOKEN) {
+  // Xóa file trên Blob nếu kho đã cấu hình (OIDC hoặc token); lỗi xóa
+  // file không chặn việc xóa bản ghi.
+  if (blobConfigured()) {
     try {
       await del(found.blobUrl);
     } catch {

@@ -1,10 +1,12 @@
 // POST /api/upload — nhận file multipart {file}.
-// Có BLOB_READ_WRITE_TOKEN thì lưu lên Vercel Blob và trả URL,
+// Kho Blob đã cấu hình (OIDC hoặc read-write token) thì lưu file lên
+// Vercel Blob và trả URL,
 // không có token thì chỉ trả {stored: false} (file được xử lý trong bộ nhớ
 // ở các route khác, không bắt buộc lưu).
 import { put } from "@vercel/blob";
 import { NextResponse } from "next/server";
 import { getSession } from "../../../lib/auth";
+import { blobConfigured } from "../../../lib/material-upload";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -35,7 +37,7 @@ export async function POST(req: Request) {
     );
   }
 
-  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+  if (!blobConfigured()) {
     return NextResponse.json({
       stored: false,
       name: file.name,
