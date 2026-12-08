@@ -1,0 +1,447 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+
+interface ExamItem {
+  id: number;
+  title: string;
+  subject: string;
+  grade: string;
+  durationMinutes: number;
+  questionCount: number;
+}
+
+interface ClassItem {
+  id: number;
+  name: string;
+  accessCode: string;
+  studentCount: number;
+}
+
+interface RoomItem {
+  id: number;
+  examId: number;
+  classId: number;
+  name: string;
+  durationMinutes: number;
+  openAt: string | null;
+  closeAt: string | null;
+  code: string;
+  shuffleQuestions: boolean;
+  shuffleAnswers: boolean;
+  examTitle: string;
+  className: string;
+}
+
+function randomCode(length = 6): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let out = "";
+  for (let i = 0; i < length; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
+function roomStatus(r: RoomItem): { label: string; cls: string } {
+  const now = Date.now();
+  const open = r.openAt ? new Date(r.openAt).getTime() : null;
+  const close = r.closeAt ? new Date(r.closeAt).getTime() : null;
+  if (close !== null && now > close) return { label: "Đã đóng", cls: "badge-gray" };
+  if (open !== null && now < open) return { label: "Sắp mở", cls: "badge-yellow" };
+  return { label: "Đang mở", cls: "badge-green" };
+}
+
+function fmtTime(v: string | null): string {
+  if (!v) return "—";
+  return new Date(v).toLocaleString("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export default function AssignManager() {
+  const [exams, setExams] = useState<ExamItem[]>([]);
+  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [roomsList, setRoomsList] = useState<RoomItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const [examSearch, setExamSearch] = useState("");
+  const [selectedExamId, setSelectedExamId] = useState<number | null>(null);
+  const [selectedClassId, setSelectedClassId] = useState<number | null>(null);
+
+  const [roomName, setRoomName] = useState("");
+  const [duration, setDuration] = useState(45);
+  const [openAt, setOpenAt] = useState("");
+  const [closeAt, setCloseAt] = useState("");
+  const [code, setCode] = useState("");
+  const [shuffleQ, setShuffleQ] = useState(false);
+  const [shuffleA, setShuffleA] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [copied, setCopied] = useState<string>("");
+
+  const loadRooms = useCallback(async () => {
+    try {
+      const res = await fetch("/api/rooms");
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) setRoomsList(data.rooms ?? []);
+    } catch {
+      /* giữ danh sách cũ */
+    }
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      setLoading(true);
+      setError("");
+      try {
+        const [er, cr] = await Promise.all([
+          fetch("/api/exams?status=published"),
+          fetch("/api/classes"),
+        ]);
+        const ed = await er.json().catch(() => ({}));
+        const cd = await cr.json().catch(() => ({}));
+        if (!er.ok) {
+          setError(ed?.error || "Không tải được danh sách đề thi.");
+        } else {
+          setExams(ed.exams ?? []);
+        }
+        if (!cr.ok) {
+          setError(cd?.error || "Không tải được danh sách lớp.");
+        } else {
+          setClasses(cd.classes ?? []);
+        }
+        await loadRooms();
+      } catch {
+        setError("Không kết nối được máy chủ.");
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [loadRooms]);
+
+  const selectedExam = exams.find((e) => e.id === selectedExamId) ?? null;
+  const selectedClass = classes.find((c) => c.id === selectedClassId) ?? null;
+  const filteredExams = exams.filter((e) =>
+    examSearch.trim()
+      ? e.title.toLowerCase().includes(examSearch.trim().toLowerCase())
+      : true
+  );
+
+  function pickExam(e: ExamItem) {
+    setSelectedExamId(e.id);
+    setDuration(e.durationMinutes);
+    if (!roomName.trim()) setRoomName(e.title);
+  }
+
+  async function createRoom() {
+    if (!selectedExamId || !selectedClassId) {
+      setError("Vui lòng chọn đề thi và lớp nhận đề.");
+      return;
+    }
+    if (!roomName.trim()) {
+      setError("Vui lòng nhập tên phòng thi.");
+      return;
+    }
+    setCreating(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await fetch("/api/rooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          examId: selectedExamId,
+          classId: selectedClassId,
+          name: roomName.trim(),
+          durationMinutes: duration,
+          openAt: openAt ? new Date(openAt).toISOString() : null,
+          closeAt: closeAt ? new Date(closeAt).toISOString() : null,
+          code: code.trim() || undefined,
+          shuffleQuestions: shuffleQ,
+          shuffleAnswers: shuffleA,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.error || "Không tạo được phòng thi.");
+        return;
+      }
+      setNotice(
+        `Đã tạo phòng thi "${data.room.name}" — mã ${data.room.code}. Học sinh vào bằng link /thi/${data.room.code}.`
+      );
+      setCode("");
+      await loadRooms();
+    } catch {
+      setError("Không kết nối được máy chủ.");
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function deleteRoom(r: RoomItem) {
+    if (!confirm(`Xóa phòng thi "${r.name}"?`)) return;
+    try {
+      const res = await fetch(`/api/rooms/by-id/${r.id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.error || "Không xóa được phòng thi.");
+        return;
+      }
+      setNotice(`Đã xóa phòng thi "${r.name}".`);
+      await loadRooms();
+    } catch {
+      setError("Không kết nối được máy chủ.");
+    }
+  }
+
+  async function copyLink(r: RoomItem) {
+    const url = `${window.location.origin}/thi/${r.code}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(r.code);
+      setTimeout(() => setCopied(""), 2000);
+    } catch {
+      setError("Không sao chép được link. Link thi: " + url);
+    }
+  }
+
+  return (
+    <div>
+      <h1>Giao đề &amp; Phòng thi</h1>
+      {error && <div className="alert alert-error">{error}</div>}
+      {notice && <div className="alert alert-ok">{notice}</div>}
+      {loading && <p className="muted">Đang tải...</p>}
+
+      {/* Bước 1 */}
+      <div className="card">
+        <h2>Bước 1 — Chọn đề thi (chỉ đề đã xuất bản)</h2>
+        <input
+          className="input"
+          value={examSearch}
+          onChange={(e) => setExamSearch(e.target.value)}
+          placeholder="Tìm kiếm đề thi đã xuất bản..."
+        />
+        {exams.length === 0 && !loading ? (
+          <p className="muted" style={{ marginTop: "0.5rem" }}>
+            Chưa có đề thi nào đã xuất bản. Hãy vào Kho đề thi để xuất bản một đề.
+          </p>
+        ) : (
+          <div style={{ marginTop: "0.5rem", maxHeight: "260px", overflowY: "auto" }}>
+            {filteredExams.map((e) => (
+              <label
+                key={e.id}
+                className="checkbox-row"
+                style={{
+                  border: selectedExamId === e.id ? "1px solid #2563eb" : "1px solid #e5e7eb",
+                  borderRadius: "0.5rem",
+                  padding: "0.5rem 0.75rem",
+                  background: selectedExamId === e.id ? "#eff6ff" : "#fff",
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="radio"
+                  name="exam"
+                  checked={selectedExamId === e.id}
+                  onChange={() => pickExam(e)}
+                />
+                <span>
+                  <strong>{e.title}</strong>{" "}
+                  <span className="muted">
+                    — {e.subject} · Khối {e.grade} · {e.durationMinutes} phút · {e.questionCount} câu
+                  </span>
+                </span>
+              </label>
+            ))}
+            {filteredExams.length === 0 && (
+              <p className="muted">Không tìm thấy đề thi phù hợp.</p>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Bước 2 */}
+      <div className="card">
+        <h2>Bước 2 — Chọn lớp nhận đề</h2>
+        {classes.length === 0 && !loading ? (
+          <p className="muted">
+            Chưa có lớp nào. Hãy tạo lớp ở mục Quản lý lớp học trước.
+          </p>
+        ) : (
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            {classes.map((c) => (
+              <button
+                key={c.id}
+                className="btn"
+                onClick={() => setSelectedClassId(c.id)}
+                style={
+                  selectedClassId === c.id
+                    ? { borderColor: "#2563eb", background: "#eff6ff", fontWeight: 700 }
+                    : undefined
+                }
+              >
+                {c.name} ({c.studentCount} HS)
+              </button>
+            ))}
+          </div>
+        )}
+        {selectedClass && (
+          <p style={{ marginTop: "0.5rem" }}>
+            Đã chọn lớp: <strong>{selectedClass.name}</strong>
+          </p>
+        )}
+      </div>
+
+      {/* Bước 3 */}
+      <div className="card">
+        <h2>Bước 3 — Cài đặt phòng thi</h2>
+        <label className="label">Tên phòng thi</label>
+        <input
+          className="input"
+          value={roomName}
+          onChange={(e) => setRoomName(e.target.value)}
+          placeholder="Ví dụ: Kiểm tra 45 phút — 12A1"
+        />
+        <div className="form-row">
+          <div>
+            <label className="label">Thời lượng (phút)</label>
+            <input
+              className="input"
+              type="number"
+              min={5}
+              max={300}
+              value={duration}
+              onChange={(e) => setDuration(Number(e.target.value) || 45)}
+            />
+          </div>
+          <div>
+            <label className="label">Thời gian mở đề</label>
+            <input
+              className="input"
+              type="datetime-local"
+              value={openAt}
+              onChange={(e) => setOpenAt(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="label">Thời gian đóng đề</label>
+            <input
+              className="input"
+              type="datetime-local"
+              value={closeAt}
+              onChange={(e) => setCloseAt(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="label">Mã phòng thi</label>
+            <div className="form-row" style={{ gap: "0.4rem" }}>
+              <input
+                className="input"
+                value={code}
+                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                placeholder="Để trống để tự sinh"
+              />
+              <button
+                type="button"
+                className="btn"
+                style={{ flex: "0 0 auto" }}
+                onClick={() => setCode(randomCode(6))}
+              >
+                Tạo mã
+              </button>
+            </div>
+          </div>
+        </div>
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={shuffleQ}
+            onChange={(e) => setShuffleQ(e.target.checked)}
+          />
+          Đảo thứ tự câu hỏi
+        </label>
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={shuffleA}
+            onChange={(e) => setShuffleA(e.target.checked)}
+          />
+          Đảo thứ tự đáp án
+        </label>
+        <div style={{ marginTop: "0.75rem" }}>
+          <button
+            className="btn btn-primary"
+            onClick={createRoom}
+            disabled={creating || !selectedExamId || !selectedClassId}
+          >
+            {creating ? "Đang tạo..." : "Tạo phòng thi & Giao đề"}
+          </button>
+          {selectedExam && (
+            <span className="muted" style={{ marginLeft: "0.75rem" }}>
+              Đề: {selectedExam.title}
+              {selectedClass ? ` — Lớp: ${selectedClass.name}` : ""}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Danh sách phòng đã tạo */}
+      <div className="card">
+        <h2>Danh sách phòng thi đã tạo</h2>
+        {roomsList.length === 0 ? (
+          <p className="muted">Chưa có phòng thi nào.</p>
+        ) : (
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>Phòng thi</th>
+                <th>Đề thi</th>
+                <th>Lớp</th>
+                <th>Mã</th>
+                <th>Trạng thái</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {roomsList.map((r) => {
+                const st = roomStatus(r);
+                return (
+                  <tr key={r.id}>
+                    <td>
+                      <strong>{r.name}</strong>
+                      <br />
+                      <span className="muted" style={{ fontSize: "0.85rem" }}>
+                        {r.durationMinutes} phút · Mở: {fmtTime(r.openAt)} · Đóng: {fmtTime(r.closeAt)}
+                      </span>
+                    </td>
+                    <td>{r.examTitle}</td>
+                    <td>{r.className}</td>
+                    <td>
+                      <code>{r.code}</code>
+                    </td>
+                    <td>
+                      <span className={`badge ${st.cls}`}>{st.label}</span>
+                    </td>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      <button className="btn btn-sm" onClick={() => copyLink(r)}>
+                        {copied === r.code ? "Đã sao chép ✓" : "Sao chép link"}
+                      </button>{" "}
+                      <button className="btn btn-sm btn-danger" onClick={() => deleteRoom(r)}>
+                        Xóa
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}

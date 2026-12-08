@@ -1,0 +1,147 @@
+import { NextResponse } from "next/server";
+import { and, eq } from "drizzle-orm";
+import { exams } from "@/lib/db/schema";
+import type { Db } from "@/lib/db";
+import { emptyParts, type ExamParts } from "@/lib/exam-types";
+import {
+  errorResponse,
+  isErrorResponse,
+  requireDb,
+  requireTeacher,
+} from "@/lib/api-helpers";
+
+export const dynamic = "force-dynamic";
+
+async function ownExam(db: Db, teacherId: number, id: number) {
+  const rows = await db
+    .select()
+    .from(exams)
+    .where(and(eq(exams.id, id), eq(exams.teacherId, teacherId)))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+function normalizeParts(input: unknown): ExamParts {
+  const p = (input ?? {}) as Partial<ExamParts>;
+  return {
+    mcq: Array.isArray(p.mcq) ? p.mcq : [],
+    tf: Array.isArray(p.tf) ? p.tf : [],
+    short: Array.isArray(p.short) ? p.short : [],
+    essay: Array.isArray(p.essay) ? p.essay : [],
+  };
+}
+
+function toJson(e: typeof exams.$inferSelect) {
+  const parts = (e.parts ?? emptyParts()) as ExamParts;
+  return {
+    id: e.id,
+    title: e.title,
+    subject: e.subject,
+    grade: e.grade,
+    durationMinutes: e.durationMinutes,
+    totalPoints: Number(e.totalPoints),
+    status: e.status,
+    questionCount:
+      parts.mcq.length + parts.tf.length + parts.short.length + parts.essay.length,
+    parts,
+    createdAt: e.createdAt,
+    updatedAt: e.updatedAt,
+  };
+}
+
+type Ctx = { params: Promise<{ id: string }> };
+
+function parseId(params: Ctx["params"]) {
+  return params.then((p) => Number(p.id));
+}
+
+/** GET — chi tiết 1 đề (chỉ đề của mình). */
+export async function GET(_req: Request, { params }: Ctx) {
+  const session = await requireTeacher();
+  if (isErrorResponse(session)) return session;
+  const db = requireDb();
+  if (isErrorResponse(db)) return db;
+  const id = await parseId(params);
+  if (!Number.isInteger(id)) return errorResponse("Mã đề không hợp lệ.", 400);
+  try {
+    const e = await ownExam(db, session.id, id);
+    if (!e) return errorResponse("Không tìm thấy đề thi hoặc không phải đề của bạn.", 404);
+    return NextResponse.json({ exam: toJson(e) });
+  } catch (err) {
+    return errorResponse(
+      err instanceof Error ? err.message : "Không tải được đề thi.",
+      500
+    );
+  }
+}
+
+/** PATCH — sửa đề (title/subject/grade/durationMinutes/totalPoints/status/parts). */
+export async function PATCH(req: Request, { params }: Ctx) {
+  const session = await requireTeacher();
+  if (isErrorResponse(session)) return session;
+  const db = requireDb();
+  if (isErrorResponse(db)) return db;
+  const id = await parseId(params);
+  if (!Number.isInteger(id)) return errorResponse("Mã đề không hợp lệ.", 400);
+  try {
+    const e = await ownExam(db, session.id, id);
+    if (!e) return errorResponse("Không tìm thấy đề thi hoặc không phải đề của bạn.", 404);
+    const body = await req.json().catch(() => ({}));
+    const patch: Partial<typeof exams.$inferInsert> = { updatedAt: new Date() };
+    if (typeof body?.title === "string" && body.title.trim()) {
+      patch.title = body.title.trim();
+    }
+    if (typeof body?.subject === "string" && body.subject.trim()) {
+      patch.subject = body.subject.trim();
+    }
+    if (typeof body?.grade === "string" && body.grade.trim()) {
+      patch.grade = body.grade.trim();
+    }
+    const durationMinutes = Number(body?.durationMinutes);
+    if (Number.isFinite(durationMinutes) && durationMinutes > 0) {
+      patch.durationMinutes = Math.round(durationMinutes);
+    }
+    const totalPoints = Number(body?.totalPoints);
+    if (Number.isFinite(totalPoints) && totalPoints > 0) {
+      patch.totalPoints = String(totalPoints);
+    }
+    if (body?.status === "draft" || body?.status === "published") {
+      patch.status = body.status;
+    }
+    if (body?.parts !== undefined) {
+      patch.parts = normalizeParts(body.parts);
+    }
+    const updated = await db
+      .update(exams)
+      .set(patch)
+      .where(eq(exams.id, id))
+      .returning();
+    return NextResponse.json({ exam: toJson(updated[0]) });
+  } catch (err) {
+    return errorResponse(
+      err instanceof Error ? err.message : "Không lưu được đề thi.",
+      500
+    );
+  }
+}
+
+/** DELETE — xóa đề (chỉ đề của mình). */
+export async function DELETE(_req: Request, { params }: Ctx) {
+  const session = await requireTeacher();
+  if (isErrorResponse(session)) return session;
+  const db = requireDb();
+  if (isErrorResponse(db)) return db;
+  const id = await parseId(params);
+  if (!Number.isInteger(id)) return errorResponse("Mã đề không hợp lệ.", 400);
+  try {
+    const e = await ownExam(db, session.id, id);
+    if (!e) return errorResponse("Không tìm thấy đề thi hoặc không phải đề của bạn.", 404);
+    await db.delete(exams).where(eq(exams.id, id));
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    return errorResponse(
+      err instanceof Error ? err.message : "Không xóa được đề thi.",
+      500
+    );
+  }
+}
