@@ -1,5 +1,6 @@
 import {
   rawTotalPoints,
+  tfScoringFractions,
   type EssayScores,
   type ExamParts,
   type StudentAnswers,
@@ -71,12 +72,22 @@ export function scoreSubmission(
   let tfTotal = 0;
   for (const q of parts.tf) {
     const per = q.pointsPerStatement || 0.25;
-    tfTotal += per * q.statements.length;
+    const maxPoints = per * q.statements.length;
+    tfTotal += maxPoints;
     const given = answers.tf?.[q.id];
     if (given) {
-      q.statements.forEach((s, i) => {
-        if (given[i] === s.answer) tfEarned += per;
-      });
+      const correctCount = q.statements.filter(
+        (s, i) => given[i] === s.answer
+      ).length;
+      if (q.statements.length === 4) {
+        // Thang điểm theo cài đặt của đề (parts.tfScoring): mặc định
+        // thang Bộ GD&ĐT 0,1/0,25/0,5/1; giáo viên có thể chọn đều
+        // 0,25đ mỗi ý hoặc tùy chỉnh trong trang soạn đề.
+        const fractions = tfScoringFractions(parts.tfScoring);
+        tfEarned += fractions[correctCount] * maxPoints;
+      } else {
+        tfEarned += correctCount * per;
+      }
     }
   }
 

@@ -36,9 +36,11 @@ import {
 } from "docx";
 import type { ExamParts } from "./exam-types";
 import {
+  formatVnNumber,
   stripOptionLabel,
   stripQuestionPrefix,
   stripStatementLabel,
+  tfScoringLabel,
 } from "./exam-types";
 import { richChildren } from "./latex-to-omml";
 import { ensureFigureFont } from "./figure-font";
@@ -335,13 +337,13 @@ async function buildQuestionParagraphs(
 
   if (parts.tf.length > 0) {
     out.push(
-      partTitle(1, "Trắc nghiệm đúng/sai (mỗi ý đúng được tính điểm riêng)")
+      partTitle(1, `Trắc nghiệm đúng/sai (${tfScoringLabel(parts.tfScoring)})`)
     );
     for (const q of parts.tf) {
       n++;
       out.push(
         ...(await contentBlocks(
-          `Câu ${n}. ${stripQuestionPrefix(q.question)} (${q.pointsPerStatement ?? 0.25} điểm/ý)`,
+          `Câu ${n}. ${stripQuestionPrefix(q.question)} (${formatVnNumber((q.pointsPerStatement || 0.25) * (q.statements?.length || 4))} điểm)`,
           { after: 60 },
           collector
         ))

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MathText } from "@/components/Katex";
 import {
   PART_TITLES,
+  tfScoringLabel,
   type ExamParts,
   type StudentAnswers,
 } from "@/lib/exam-types";
@@ -400,7 +401,7 @@ export default function MockExamStudent({ code }: { code: string }) {
                 <div className="q-head">
                   <strong>Câu {n}.</strong>
                   <span className="badge badge-blue">
-                    {q.pointsPerStatement} điểm / ý
+                    {tfScoringLabel(parts.tfScoring)}
                   </span>
                 </div>
                 <p>

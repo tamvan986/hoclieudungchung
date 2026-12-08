@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { MathText } from "./Katex";
-import { GRADES, PART_TITLES, SUBJECTS, type ExamParts } from "@/lib/exam-types";
+import { GRADES, PART_TITLES, SUBJECTS, tfScoringLabel, type ExamParts } from "@/lib/exam-types";
 
 interface ExamItem {
   id: number;
@@ -478,6 +478,7 @@ export default function ExamsManager() {
             {viewing.parts.tf.length > 0 && (
               <section>
                 <h3>{PART_TITLES[1]}</h3>
+                <p className="muted">Cách chấm: {tfScoringLabel(viewing.parts.tfScoring)}</p>
                 {viewing.parts.tf.map((qq, i) => (
                   <div key={qq.id} className="q-block">
                     <p>

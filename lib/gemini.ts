@@ -5,7 +5,7 @@
 import { eq } from "drizzle-orm";
 import { getDb, isDbConfigured } from "./db";
 import { teachers } from "./db/schema";
-import { newId, stripOptionLabel, stripQuestionPrefix, stripStatementLabel, type ExamParts } from "./exam-types";
+import { newId, normalizeTfScoring, stripOptionLabel, stripQuestionPrefix, stripStatementLabel, type ExamParts } from "./exam-types";
 import { closeTruncatedJson, repairJsonText } from "./json-repair";
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
@@ -36,6 +36,11 @@ export interface CallGeminiOptions {
   images?: GeminiImageInput[];
   /** true -> yêu cầu Gemini trả JSON thuần (tự escape LaTeX đúng). */
   jsonMode?: boolean;
+  /** Danh sách model thử theo thứ tự (mặc định model chính + dự phòng). */
+  models?: string[];
+  maxOutputTokens?: number;
+  /** Tác vụ tương tác cần nhanh: chờ dự phòng ngắn hơn, hạn chế "suy nghĩ". */
+  fast?: boolean;
 }
 
 interface GeminiResponse {
@@ -53,6 +58,9 @@ export async function callGemini({
   prompt,
   images,
   jsonMode,
+  models: modelOverride,
+  maxOutputTokens,
+  fast,
 }: CallGeminiOptions): Promise<string> {
   const parts: Record<string, unknown>[] = [{ text: prompt }];
   for (const img of images ?? []) {
@@ -61,22 +69,34 @@ export async function callGemini({
     });
   }
 
-  const body = JSON.stringify({
-    contents: [{ parts }],
-    generationConfig: { temperature: 0.2, ...(jsonMode ? { responseMimeType: "application/json" } : {}) },
-  });
+  // fast: thinkingBudget thấp cho tác vụ sắp xếp cấu trúc (không cần suy
+  // luận dài). Nếu model không nhận trường này (400) sẽ tự bỏ và thử lại.
+  let useThinkingCap = !!fast;
+  const buildBody = () =>
+    JSON.stringify({
+      contents: [{ parts }],
+      generationConfig: {
+        temperature: 0.2,
+        ...(maxOutputTokens ? { maxOutputTokens } : {}),
+        ...(useThinkingCap
+          ? { thinkingConfig: { thinkingBudget: 512 } }
+          : {}),
+        ...(jsonMode ? { responseMimeType: "application/json" } : {}),
+      },
+    });
+  let body = buildBody();
 
   // Thử model chính, quá tải (503) hoặc hết quota tạm thời (429) thì
   // chờ ngắn rồi chuyển sang model dự phòng, thay vì báo lỗi ngay.
-  const baseModels = [GEMINI_MODEL, ...FALLBACK_MODELS];
+  const baseModels = modelOverride?.length ? modelOverride : [GEMINI_MODEL, ...FALLBACK_MODELS];
   // Hai vòng thử: vòng 1 qua các model, chờ 15 giây rồi vòng 2,
   // vì quá tải 503 thường hết sau vài chục giây.
   const models = [...baseModels, ...baseModels];
   let res: Response | null = null;
   let lastStatus = 0;
   for (let i = 0; i < models.length; i++) {
-    if (i === baseModels.length) await sleep(15000);
-    else if (i > 0) await sleep(4000);
+    if (i === baseModels.length) await sleep(fast ? 8000 : 15000);
+    else if (i > 0) await sleep(fast ? 2000 : 4000);
     try {
       res = await fetch(geminiUrl(models[i]), {
         method: "POST",
@@ -98,6 +118,12 @@ export async function callGemini({
     }
     if (res.ok) break;
     lastStatus = res.status;
+    if (res.status === 400 && useThinkingCap) {
+      useThinkingCap = false;
+      body = buildBody();
+      i--;
+      continue;
+    }
     if (res.status === 401 || res.status === 403) {
       throw new Error(
         "Gemini API Key không đúng hoặc không có quyền. Kiểm tra lại key trong Cài đặt."
@@ -316,6 +342,9 @@ export function normalizeExamParts(raw: unknown): ExamParts {
       });
     }
   }
+
+  const tfScoring = normalizeTfScoring(partsRaw.tfScoring ?? obj.tfScoring);
+  if (tfScoring) parts.tfScoring = tfScoring;
 
   return parts;
 }

@@ -46,11 +46,86 @@ export interface EssayQuestion {
   points: number;
 }
 
+/**
+ * Cách chấm Phần II Đúng/Sai (câu 4 ý), giáo viên chọn riêng cho từng đề
+ * ngay trong trang soạn đề. Lưu kèm trong cột parts JSONB nên không cần
+ * thêm cột/migration. Đề cũ không có trường này = thang Bộ (mặc định).
+ * - "bo": thang Bộ GD&ĐT — đúng 1/2/3/4 ý = 0,1/0,25/0,5/1 điểm.
+ * - "deu": đều 0,25đ mỗi ý — đúng 1/2/3/4 ý = 0,25/0,5/0,75/1 điểm.
+ * - "tuy-chinh": fractions[i] là tỉ lệ điểm tối đa của câu khi đúng i+1 ý
+ *   (câu 1 điểm thì đúng bằng số điểm), 0..1 và không giảm dần.
+ */
+export type TfScoringMode = "bo" | "deu" | "tuy-chinh";
+
+export interface TfScoring {
+  mode: TfScoringMode;
+  fractions?: [number, number, number, number];
+}
+
 export interface ExamParts {
   mcq: McqQuestion[];
   tf: TfQuestion[];
   short: ShortQuestion[];
   essay: EssayQuestion[];
+  /** Cách chấm Đúng/Sai của đề này; thiếu = thang Bộ. */
+  tfScoring?: TfScoring;
+}
+
+export const TF_FRACTIONS_BO: [number, number, number, number] = [
+  0.1, 0.25, 0.5, 1,
+];
+export const TF_FRACTIONS_DEU: [number, number, number, number] = [
+  0.25, 0.5, 0.75, 1,
+];
+
+/** Kiểm tra/làm sạch cài đặt thang điểm từ dữ liệu ngoài (API, file nhập). */
+export function normalizeTfScoring(input: unknown): TfScoring | undefined {
+  if (!input || typeof input !== "object") return undefined;
+  const o = input as Record<string, unknown>;
+  if (o.mode === "bo" || o.mode === "deu") return { mode: o.mode };
+  if (o.mode === "tuy-chinh" && Array.isArray(o.fractions)) {
+    const f = o.fractions.slice(0, 4).map((v) => Number(v));
+    const valid =
+      f.length === 4 &&
+      f.every((v) => Number.isFinite(v) && v >= 0 && v <= 1) &&
+      f[0] <= f[1] &&
+      f[1] <= f[2] &&
+      f[2] <= f[3] &&
+      f[3] > 0;
+    if (valid)
+      return {
+        mode: "tuy-chinh",
+        fractions: f as [number, number, number, number],
+      };
+  }
+  return undefined;
+}
+
+/** Tỉ lệ điểm theo số ý đúng 0..4 cho câu Đúng/Sai 4 ý. */
+export function tfScoringFractions(
+  scoring?: TfScoring | null
+): [number, number, number, number, number] {
+  const s = normalizeTfScoring(scoring);
+  if (s?.mode === "deu") return [0, ...TF_FRACTIONS_DEU];
+  if (s?.mode === "tuy-chinh" && s.fractions) return [0, ...s.fractions];
+  return [0, ...TF_FRACTIONS_BO];
+}
+
+/** Số kiểu Việt Nam: 0.25 -> "0,25", 1 -> "1". */
+export function formatVnNumber(n: number): string {
+  return String(Math.round(n * 1000) / 1000).replace(".", ",");
+}
+
+/** Nhãn ngắn hiện cho giáo viên/học sinh, tính cho câu Đúng/Sai 1 điểm. */
+export function tfScoringLabel(scoring?: TfScoring | null): string {
+  const s = normalizeTfScoring(scoring);
+  const f = tfScoringFractions(s).slice(1);
+  const points = f.map(formatVnNumber).join("/");
+  if (s?.mode === "deu")
+    return `đều 0,25đ mỗi ý: đúng 1/2/3/4 ý = ${points} điểm`;
+  if (s?.mode === "tuy-chinh")
+    return `thang tùy chỉnh: đúng 1/2/3/4 ý = ${points} điểm`;
+  return `thang Bộ: đúng 1/2/3/4 ý = ${points} điểm`;
 }
 
 export function emptyParts(): ExamParts {

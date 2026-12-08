@@ -50,6 +50,8 @@ export function stripAnswers(parts: ExamParts): ExamParts {
       rubric: undefined,
       explanation: undefined,
     })),
+    // Giữ cài đặt thang điểm để học sinh thấy đúng cách chấm của đề.
+    ...(parts.tfScoring ? { tfScoring: parts.tfScoring } : {}),
   };
 }
 

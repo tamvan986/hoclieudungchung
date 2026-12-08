@@ -6,7 +6,7 @@ import { getDb, isDbConfigured } from "@/lib/db";
 import { classes, exams, rooms, submissions } from "@/lib/db/schema";
 import { scoreSubmission } from "@/lib/scoring";
 import { MathText } from "@/components/Katex";
-import { PART_TITLES, type EssayScores } from "@/lib/exam-types";
+import { PART_TITLES, tfScoringLabel, type EssayScores } from "@/lib/exam-types";
 
 export const dynamic = "force-dynamic";
 
@@ -386,7 +386,7 @@ export default async function ResultDetailPage({
                 <div className="q-head">
                   <strong>Câu {num}.</strong>
                   <span className="badge badge-blue">
-                    {q.pointsPerStatement} điểm / ý
+                    {tfScoringLabel(parts.tfScoring)}
                   </span>
                 </div>
                 <p>

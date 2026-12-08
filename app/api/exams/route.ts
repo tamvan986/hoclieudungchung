@@ -3,6 +3,7 @@ import { and, desc, eq, ne } from "drizzle-orm";
 import { exams, teachers } from "@/lib/db/schema";
 import {
   emptyParts,
+  normalizeTfScoring,
   rawTotalPoints,
   type ExamParts,
 } from "@/lib/exam-types";
@@ -23,11 +24,13 @@ function countQuestions(parts: ExamParts): number {
 
 function normalizeParts(input: unknown): ExamParts {
   const p = (input ?? {}) as Partial<ExamParts>;
+  const tfScoring = normalizeTfScoring(p.tfScoring);
   return {
     mcq: Array.isArray(p.mcq) ? p.mcq : [],
     tf: Array.isArray(p.tf) ? p.tf : [],
     short: Array.isArray(p.short) ? p.short : [],
     essay: Array.isArray(p.essay) ? p.essay : [],
+    ...(tfScoring ? { tfScoring } : {}),
   };
 }
 

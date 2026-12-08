@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { MathText } from "./Katex";
@@ -8,14 +8,19 @@ import {
   emptyParts,
   GRADES,
   newId,
+  normalizeTfScoring,
   PART_TITLES,
   rawTotalPoints,
   SUBJECTS,
+  TF_FRACTIONS_BO,
+  tfScoringLabel,
   type EssayQuestion,
   type ExamParts,
   type McqQuestion,
   type ShortQuestion,
   type TfQuestion,
+  type TfScoring,
+  type TfScoringMode,
 } from "@/lib/exam-types";
 
 export interface ExamEditorInitial {
@@ -107,7 +112,8 @@ function normalizeAiParts(input: unknown): ExamParts {
       points:
         typeof q.points === "number" && q.points > 0 ? q.points : ESSAY_POINTS,
     }));
-  return { mcq, tf, short, essay };
+  const tfScoring = normalizeTfScoring(p.tfScoring);
+  return { mcq, tf, short, essay, ...(tfScoring ? { tfScoring } : {}) };
 }
 
 function aiErrorMessage(res: Response, fallback: string): string {
@@ -183,6 +189,44 @@ export default function ExamEditor({
     initial?.parts ?? emptyParts()
   );
   const [tab, setTab] = useState<"manual" | "upload" | "generate">("manual");
+  // Cách chấm Đúng/Sai của đề này (lưu trong parts.tfScoring).
+  const tfScoring: TfScoring = normalizeTfScoring(parts.tfScoring) ?? {
+    mode: "bo",
+  };
+  const [customFractions, setCustomFractions] = useState<string[]>(() =>
+    (normalizeTfScoring(initial?.parts?.tfScoring)?.fractions ??
+      TF_FRACTIONS_BO).map((v) => String(v).replace(".", ","))
+  );
+  function setTfScoringMode(mode: TfScoringMode) {
+    setParts((p) => ({
+      ...p,
+      tfScoring:
+        mode === "tuy-chinh"
+          ? {
+              mode,
+              fractions: customFractions.map((v) =>
+                Number(v.replace(",", "."))
+              ) as [number, number, number, number],
+            }
+          : { mode },
+    }));
+  }
+  function setCustomFraction(index: number, value: string) {
+    const next = customFractions.map((v, i) => (i === index ? value : v));
+    setCustomFractions(next);
+    setParts((p) => ({
+      ...p,
+      tfScoring: {
+        mode: "tuy-chinh",
+        fractions: next.map((v) => Number(v.replace(",", "."))) as [
+          number,
+          number,
+          number,
+          number,
+        ],
+      },
+    }));
+  }
   const [preview, setPreview] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -192,6 +236,14 @@ export default function ExamEditor({
   const [file, setFile] = useState<File | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [extracting, setExtracting] = useState(false);
+  const [extractSeconds, setExtractSeconds] = useState(0);
+  const extractAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (!extracting) return;
+    setExtractSeconds(0);
+    const t = setInterval(() => setExtractSeconds((v) => v + 1), 1000);
+    return () => clearInterval(t);
+  }, [extracting]);
   const [aiError, setAiError] = useState("");
   const [showKeyBox, setShowKeyBox] = useState(false);
   const [keyInput, setKeyInput] = useState("");
@@ -236,7 +288,7 @@ export default function ExamEditor({
       essay: p.essay.map((q) => (q.id === id ? { ...q, ...patch } : q)),
     }));
   }
-  function removeQuestion(kind: keyof ExamParts, id: string) {
+  function removeQuestion(kind: "mcq" | "tf" | "short" | "essay", id: string) {
     setParts((p) => ({ ...p, [kind]: p[kind].filter((q) => q.id !== id) }));
   }
 
@@ -308,7 +360,13 @@ export default function ExamEditor({
     try {
       const fd = new FormData();
       fd.append("file", file);
-      const res = await fetch("/api/ai/extract", { method: "POST", body: fd });
+      const controller = new AbortController();
+      extractAbortRef.current = controller;
+      const res = await fetch("/api/ai/extract", {
+        method: "POST",
+        body: fd,
+        signal: controller.signal,
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (res.status === 503) setShowKeyBox(true);
@@ -318,19 +376,33 @@ export default function ExamEditor({
         return;
       }
       const newParts = normalizeAiParts(data?.parts);
-      setParts(newParts);
+      setParts((prev) => ({
+        ...newParts,
+        tfScoring: newParts.tfScoring ?? prev.tfScoring,
+      }));
       if (typeof data?.title === "string" && data.title.trim()) setTitle(data.title.trim());
       if (typeof data?.subject === "string" && data.subject.trim()) setSubject(data.subject.trim());
       if (typeof data?.grade === "string" && data.grade.trim()) setGrade(data.grade.trim());
       const n =
         newParts.mcq.length + newParts.tf.length + newParts.short.length + newParts.essay.length;
+      if (n === 0) {
+        setAiError(
+          "AI chưa bóc tách được câu hỏi nào. Thầy thử lại sau ít phút, hoặc dùng file Word gốc."
+        );
+        return;
+      }
       setNotice(
         `AI đã bóc tách được ${n} câu hỏi. Vui lòng kiểm tra lại từng câu trước khi lưu.`
       );
       setTab("manual");
-    } catch {
-      setAiError("Không kết nối được máy chủ. Vui lòng thử lại.");
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setAiError("Đã hủy bóc tách. Thầy bấm lại khi sẵn sàng.");
+      } else {
+        setAiError("Không kết nối được máy chủ. Vui lòng thử lại.");
+      }
     } finally {
+      extractAbortRef.current = null;
       setExtracting(false);
     }
   }
@@ -366,13 +438,22 @@ export default function ExamEditor({
         return;
       }
       const newParts = normalizeAiParts(data?.parts);
-      setParts(newParts);
+      setParts((prev) => ({
+        ...newParts,
+        tfScoring: newParts.tfScoring ?? prev.tfScoring,
+      }));
       if (typeof data?.title === "string" && data.title.trim()) setTitle(data.title.trim());
       setSubject(genSubject);
       setGrade(genGrade);
       setDurationMinutes(genDuration);
       const n =
         newParts.mcq.length + newParts.tf.length + newParts.short.length + newParts.essay.length;
+      if (n === 0) {
+        setAiError(
+          "AI chưa bóc tách được câu hỏi nào. Thầy thử lại sau ít phút, hoặc dùng file Word gốc."
+        );
+        return;
+      }
       setNotice(
         `AI đã sinh ${n} câu hỏi theo mô tả. Vui lòng kiểm tra lại từng câu trước khi lưu.`
       );
@@ -412,6 +493,15 @@ export default function ExamEditor({
   async function handleSave(publish: boolean) {
     if (!title.trim()) {
       setError("Vui lòng nhập tên đề thi.");
+      return;
+    }
+    if (
+      tfScoring.mode === "tuy-chinh" &&
+      !normalizeTfScoring(parts.tfScoring)
+    ) {
+      setError(
+        "Thang điểm tùy chỉnh chưa hợp lệ: nhập 4 số từ 0 đến 1, tăng dần theo số ý đúng (ví dụ 0,1 — 0,25 — 0,5 — 1)."
+      );
       return;
     }
     if (questionCount === 0) {
@@ -470,6 +560,11 @@ export default function ExamEditor({
             Môn {subject} — Khối {grade} — Thời gian: {durationMinutes} phút —
             Thang điểm {totalPoints}
           </p>
+          {parts.tf.length > 0 && (
+            <p style={{ textAlign: "center" }} className="muted">
+              Cách chấm Đúng/Sai: {tfScoringLabel(parts.tfScoring)}
+            </p>
+          )}
           {parts.mcq.length > 0 && (
             <section>
               <h2>{PART_TITLES[0]}</h2>
@@ -495,7 +590,7 @@ export default function ExamEditor({
                 <div key={q.id} className="q-block">
                   <p>
                     <strong>Câu {i + 1}.</strong> <MathText text={q.question || "(chưa có nội dung)"} />{" "}
-                    <span className="muted">({q.pointsPerStatement}đ/ý)</span>
+                    <span className="muted">({tfScoringLabel(parts.tfScoring)})</span>
                   </p>
                   {q.statements.map((s, si) => (
                     <p key={si} style={{ marginLeft: "1rem" }}>
@@ -628,8 +723,28 @@ export default function ExamEditor({
           />
           <div style={{ marginTop: "0.75rem" }}>
             <button className="btn btn-primary" onClick={handleExtract} disabled={extracting || !file}>
-              {extracting ? "AI đang bóc tách..." : "AI bóc tách đề thi"}
+              {extracting
+                ? `AI đang bóc tách... ${extractSeconds} giây`
+                : "AI bóc tách đề thi"}
             </button>
+            {extracting && (
+              <>
+                <button
+                  className="btn"
+                  style={{ marginLeft: "0.5rem" }}
+                  onClick={() => extractAbortRef.current?.abort()}
+                >
+                  Hủy
+                </button>
+                <p style={{ marginTop: "0.5rem", color: "#555" }}>
+                  {extractSeconds < 20
+                    ? "Đang đọc file và gửi cho AI sắp xếp câu hỏi..."
+                    : extractSeconds < 60
+                      ? "AI đang sắp xếp câu hỏi, đáp án và lời giải ngắn. Đề dài thường mất 30-60 giây."
+                      : "Hơi lâu — có thể Gemini đang quá tải, app đang tự thử model dự phòng. Thầy chờ thêm hoặc bấm Hủy rồi thử lại."}
+                </p>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -772,6 +887,43 @@ export default function ExamEditor({
               onChange={(e) => setTotalPoints(Number(e.target.value) || 10)}
             />
           </div>
+        </div>
+        <div style={{ marginTop: "0.75rem" }}>
+          <label className="label">Cách chấm Đúng/Sai (Phần II)</label>
+          <select
+            className="select"
+            value={tfScoring.mode}
+            onChange={(e) => setTfScoringMode(e.target.value as TfScoringMode)}
+          >
+            <option value="bo">
+              Thang Bộ GD&ĐT (đúng 1/2/3/4 ý = 0,1/0,25/0,5/1 điểm)
+            </option>
+            <option value="deu">
+              Đều 0,25đ mỗi ý (đúng 1/2/3/4 ý = 0,25/0,5/0,75/1 điểm)
+            </option>
+            <option value="tuy-chinh">Tùy chỉnh thang điểm…</option>
+          </select>
+          {tfScoring.mode === "tuy-chinh" && (
+            <div className="form-row" style={{ marginTop: "0.5rem" }}>
+              {[1, 2, 3, 4].map((n) => (
+                <div key={n}>
+                  <label className="label">Đúng {n} ý (điểm)</label>
+                  <input
+                    className="input"
+                    inputMode="decimal"
+                    value={customFractions[n - 1]}
+                    onChange={(e) => setCustomFraction(n - 1, e.target.value)}
+                    placeholder={String(TF_FRACTIONS_BO[n - 1]).replace(".", ",")}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="muted" style={{ marginTop: "0.35rem" }}>
+            Áp dụng cho câu Đúng/Sai 4 ý (câu 1 điểm) của riêng đề này khi
+            chấm phòng thi, thi thử và xuất Word. Đang chọn:{" "}
+            {tfScoringLabel(parts.tfScoring)}.
+          </p>
         </div>
         <p className="muted" style={{ marginTop: "0.5rem" }}>
           Hiện có {questionCount} câu hỏi — tổng điểm thô {rawTotal} điểm (sẽ quy về thang {totalPoints} khi chấm).
