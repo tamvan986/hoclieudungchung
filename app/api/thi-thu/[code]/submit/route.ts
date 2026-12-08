@@ -6,6 +6,7 @@ import { getDb, isDbConfigured } from "@/lib/db";
 import { exams, mockAttempts, mockExams } from "@/lib/db/schema";
 import { scoreSubmission } from "@/lib/scoring";
 import { buildLeaderboard, buildReview, studentKey } from "@/lib/mock";
+import { attemptDeadline } from "@/lib/exam-window";
 import type { StudentAnswers } from "@/lib/exam-types";
 
 export const dynamic = "force-dynamic";
@@ -48,9 +49,13 @@ export async function POST(
   if (attempt.submittedAt) return err("Bài này đã nộp rồi.", 409);
 
   const now = new Date();
-  const deadline =
-    attempt.startedAt.getTime() + mock.durationMinutes * 60 * 1000;
-  if (now.getTime() > deadline + LATE_GRACE_MS)
+  // Hạn nộp = min(bắt đầu + thời hạn, giờ đóng khung) + 2 phút ân hạn mạng.
+  const deadline = attemptDeadline(
+    attempt.startedAt,
+    mock.durationMinutes,
+    mock.closeAt
+  );
+  if (now.getTime() > deadline.getTime() + LATE_GRACE_MS)
     return err("Đã quá thời gian làm bài.", 403);
 
   const examRows = await db
@@ -63,9 +68,14 @@ export async function POST(
 
   const totalPoints = Number(exam.totalPoints) || 10;
   const result = scoreSubmission(exam.parts, answers, {}, totalPoints);
+  // Thời gian làm tính tới hạn nộp (nộp trong ân hạn mạng không bị tính lố).
   const durationSeconds = Math.max(
     0,
-    Math.round((now.getTime() - attempt.startedAt.getTime()) / 1000)
+    Math.round(
+      (Math.min(now.getTime(), deadline.getTime()) -
+        attempt.startedAt.getTime()) /
+        1000
+    )
   );
   await db
     .update(mockAttempts)
@@ -79,12 +89,21 @@ export async function POST(
     })
     .where(eq(mockAttempts.id, attempt.id));
 
+  const all = await db
+    .select()
+    .from(mockAttempts)
+    .where(eq(mockAttempts.mockExamId, mock.id));
+  // Lượt thứ mấy của học sinh này (theo thứ tự bắt đầu các lượt đã nộp).
+  const key = studentKey(attempt.studentName, attempt.className);
+  const mineSubmitted = all
+    .filter((a) => a.submittedAt && studentKey(a.studentName, a.className) === key)
+    .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
+  const attemptNumber =
+    mineSubmitted.findIndex((a) => a.id === attempt.id) + 1 ||
+    mineSubmitted.length + 1;
+
   let leaderboard = null;
   if (mock.showLeaderboard) {
-    const all = await db
-      .select()
-      .from(mockAttempts)
-      .where(eq(mockAttempts.mockExamId, mock.id));
     leaderboard = buildLeaderboard(
       all
         .filter((a) => a.submittedAt)
@@ -104,6 +123,9 @@ export async function POST(
     totalScore: result.scaledTotal,
     essayPending: !result.fullyGraded,
     durationSeconds,
+    attemptNumber,
+    attemptsUsed: mineSubmitted.length,
+    maxAttempts: mock.maxAttempts,
     submittedAt: now.toISOString(),
     review: mock.showAnswers ? buildReview(exam.parts, answers) : null,
     parts: mock.showAnswers ? exam.parts : null,

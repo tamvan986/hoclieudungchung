@@ -80,13 +80,17 @@ export async function GET(req: NextRequest) {
     .where(eq(classes.teacherId, session.id));
   const classMap = new Map(myClasses.map((c) => [c.id, c.name]));
 
-  const rows =
+  const allRows =
     roomIds.length === 0
       ? []
       : await db
           .select()
           .from(submissions)
           .where(inArray(submissions.roomId, roomIds));
+  // Chỉ bài ĐÃ NỘP mới là kết quả; lượt đang làm dở (submittedAt null) bỏ qua.
+  const rows = allRows.filter(
+    (s): s is typeof s & { submittedAt: Date } => s.submittedAt !== null
+  );
 
   const items = rows.map((s) => {
     const room = roomMap.get(s.roomId);
@@ -116,6 +120,9 @@ export async function GET(req: NextRequest) {
       autoScore,
       essayScore,
       totalScore,
+      attemptNo: s.attemptNo,
+      startedAt: s.startedAt,
+      durationSeconds: s.durationSeconds,
       submittedAt: s.submittedAt,
     };
   });

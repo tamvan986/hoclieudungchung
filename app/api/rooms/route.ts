@@ -25,6 +25,7 @@ function roomJson(
     durationMinutes: r.durationMinutes,
     openAt: r.openAt,
     closeAt: r.closeAt,
+    maxAttempts: r.maxAttempts,
     code: r.code,
     shuffleQuestions: r.shuffleQuestions,
     shuffleAnswers: r.shuffleAnswers,
@@ -76,7 +77,8 @@ export async function GET() {
 
 /**
  * POST — tạo phòng thi.
- * Body: { examId, classId, name, durationMinutes, openAt?, closeAt?, code?,
+ * Body: { examId, classId, name, durationMinutes, openAt?, closeAt?,
+ *         maxAttempts? (0 = không giới hạn, mặc định 1), code?,
  *         shuffleQuestions?, shuffleAnswers? }
  * Validate examId/classId thuộc teacher; code unique (tự sinh nếu trống).
  */
@@ -122,6 +124,14 @@ export async function POST(req: Request) {
     if (openAt && closeAt && closeAt <= openAt) {
       return errorResponse("Thời gian đóng đề phải sau thời gian mở đề.", 400);
     }
+    const maxAttemptsRaw =
+      body?.maxAttempts === undefined ? 1 : Number(body.maxAttempts);
+    if (!Number.isFinite(maxAttemptsRaw) || maxAttemptsRaw < 0) {
+      return errorResponse(
+        "Số lần làm tối đa phải từ 0 trở lên (0 = không giới hạn).",
+        400
+      );
+    }
     let code =
       typeof body?.code === "string" ? body.code.trim().toUpperCase() : "";
     if (!code) code = randomCode(6);
@@ -148,6 +158,7 @@ export async function POST(req: Request) {
             : examRows[0].durationMinutes,
         openAt,
         closeAt,
+        maxAttempts: Math.round(maxAttemptsRaw),
         code,
         shuffleQuestions: Boolean(body?.shuffleQuestions),
         shuffleAnswers: Boolean(body?.shuffleAnswers),

@@ -76,10 +76,17 @@ export async function POST(req: Request) {
 
   let prompt = PROMPT_EXTRACT;
   let images: { mimeType: string; base64: string }[] | undefined;
-  if (content.kind === "image") {
-    images = [{ mimeType: content.mimeType, base64: content.base64 }];
+  if (content.kind === "image" || content.kind === "pdf") {
+    images = [
+      {
+        mimeType: content.kind === "pdf" ? "application/pdf" : content.mimeType,
+        base64: content.base64,
+      },
+    ];
     prompt +=
-      "\n\nĐề thi nằm trong ảnh đính kèm. Hãy đọc kỹ toàn bộ ảnh và bóc tách.";
+      content.kind === "pdf"
+        ? "\n\nĐề thi nằm trong file PDF đính kèm (bản scan). Hãy đọc kỹ và bóc tách."
+        : "\n\nĐề thi nằm trong ảnh đính kèm. Hãy đọc kỹ toàn bộ ảnh và bóc tách.";
   } else {
     const text =
       content.text.length > MAX_TEXT_CHARS
@@ -97,26 +104,59 @@ export async function POST(req: Request) {
     prompt += `\n\n---\nNỘI DUNG ĐỀ THI:\n${text}`;
   }
 
-  let rawText: string;
+  // Một lần gọi + phân tích. Trả null nếu AI trả JSON nhưng 0 câu hỏi
+  // (xảy ra khi đầu ra bị cắt cụt rồi được "vá" thành parts rỗng, hoặc
+  // model bỏ cuộc vì chữ trích từ PDF quá rối) — không bao giờ coi đó
+  // là thành công.
+  async function attempt(
+    promptText: string,
+    models: string[]
+  ): Promise<Record<string, unknown> | null> {
+    const rawText = await callGemini({
+      apiKey: apiKey as string,
+      prompt: promptText,
+      images,
+      jsonMode: true,
+      fast: true,
+      maxOutputTokens: 16384,
+      models,
+    });
+    const parsed = extractJson<Record<string, unknown>>(rawText);
+    const p = normalizeExamParts(parsed);
+    const total = p.mcq.length + p.tf.length + p.short.length + p.essay.length;
+    return total > 0 ? parsed : null;
+  }
+
+  let parsed: Record<string, unknown> | null = null;
   try {
-    rawText = await callGemini({ apiKey, prompt, images, jsonMode: true });
+    // Model Lite trước cho nhanh (tác vụ sắp xếp cấu trúc), lỗi/quá tải
+    // tự chuyển các model Flash mạnh hơn; fast: chờ dự phòng ngắn.
+    parsed = await attempt(prompt, [
+      "gemini-3.5-flash-lite",
+      "gemini-3.8-flash",
+      "gemini-3.5-flash",
+      "gemini-3.6-flash",
+      "gemini-3.7-flash",
+    ]);
+    if (!parsed) {
+      // Thử lại một lần bằng model mạnh + nhắc rõ không được để trống.
+      parsed = await attempt(
+        prompt +
+          "\n\nLƯU Ý QUAN TRỌNG: Lần trả lời trước bị rỗng (0 câu hỏi). Nội dung đề ở trên CHẮC CHẮN có câu hỏi. Hãy bóc tách TOÀN BỘ câu hỏi vào parts.mcq / parts.tf / parts.short / parts.essay, tuyệt đối không để các mảng trống.",
+        ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.7-flash"]
+      );
+    }
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Lỗi khi gọi Gemini." },
       { status: 502 }
     );
   }
-
-  let parsed: Record<string, unknown>;
-  try {
-    parsed = extractJson<Record<string, unknown>>(rawText);
-  } catch (err) {
+  if (!parsed) {
     return NextResponse.json(
       {
         error:
-          err instanceof Error
-            ? err.message
-            : "AI trả về không phải JSON hợp lệ",
+          "AI chưa bóc tách được câu hỏi nào từ file này (đã thử lại 1 lần). Thầy thử lại sau ít phút, hoặc gửi file Word gốc — Word đọc công thức MathType chính xác hơn PDF.",
       },
       { status: 502 }
     );

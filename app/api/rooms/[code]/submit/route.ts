@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { getDb, isDbConfigured } from "@/lib/db";
 import { exams, rooms, submissions } from "@/lib/db/schema";
 import { hashString, unshuffleStudentAnswers } from "@/lib/shuffle";
 import { scoreSubmission } from "@/lib/scoring";
+import { studentKey } from "@/lib/mock";
+import { attemptDeadline, canStartAttempt } from "@/lib/exam-window";
 import type { StudentAnswers } from "@/lib/exam-types";
 
 export const dynamic = "force-dynamic";
 
-/** Cho phép nộp trễ tối đa 2 phút sau giờ đóng để chống kẹt mạng. */
+/** Cho phép nộp trễ tối đa 2 phút sau hạn nộp để chống kẹt mạng. */
 const LATE_GRACE_MS = 2 * 60 * 1000;
 
 function dbError() {
@@ -20,6 +22,9 @@ function dbError() {
 
 /**
  * POST /api/rooms/[code]/submit  { studentName, className, answers }
+ * Nộp lượt đang làm dở (dòng submissions có submitted_at = null, do
+ * POST .../exam tạo khi học sinh bấm "Bắt đầu"). Hạn nộp =
+ * min(bắt đầu + thời hạn, giờ đóng phòng) + 2 phút ân hạn mạng.
  * Chấm chính thức ở server: tính lại cùng seed như lúc phát đề để "gỡ xáo"
  * đáp án về thứ tự gốc, rồi chấm bằng scoreSubmission() trên đề GỐC.
  * Đáp án lưu trong DB luôn ở khung đề gốc để trang kết quả so sánh trực tiếp.
@@ -50,12 +55,23 @@ export async function POST(
     return dbError();
   }
 
-  const roomRows = await db
-    .select()
-    .from(rooms)
-    .where(eq(rooms.code, code))
-    .limit(1);
-  const room = roomRows[0];
+  let room;
+  try {
+    const roomRows = await db
+      .select()
+      .from(rooms)
+      .where(eq(rooms.code, code))
+      .limit(1);
+    room = roomRows[0];
+  } catch {
+    return NextResponse.json(
+      {
+        error:
+          "Chưa dùng được phòng thi. Giáo viên cần chạy file chay-trong-neon-thoi-gian-lam-bai.sql trong Neon trước.",
+      },
+      { status: 503 }
+    );
+  }
   if (!room) {
     return NextResponse.json({ error: "Không tìm thấy phòng thi." }, { status: 404 });
   }
@@ -75,14 +91,52 @@ export async function POST(
 
   const now = new Date();
   if (room.openAt && now < room.openAt) {
-    return NextResponse.json({ error: "Phòng thi chưa mở." }, { status: 403 });
-  }
-  if (room.closeAt && now.getTime() > room.closeAt.getTime() + LATE_GRACE_MS) {
-    return NextResponse.json({ error: "Phòng thi đã đóng." }, { status: 403 });
+    return NextResponse.json(
+      { error: "Phòng thi chưa đến giờ mở." },
+      { status: 403 }
+    );
   }
 
-  // Gỡ xáo: cùng seed như lúc phát đề (hash theo code phòng + tên đã trim).
-  const seed = hashString(`${room.code}:${studentName}`);
+  // Các lượt của học sinh này trong phòng.
+  const key = studentKey(studentName, "");
+  const all = await db
+    .select()
+    .from(submissions)
+    .where(eq(submissions.roomId, room.id));
+  const mine = all
+    .filter((s) => studentKey(s.studentName, "") === key)
+    .sort((a, b) => a.attemptNo - b.attemptNo || a.id - b.id);
+  const submittedCount = mine.filter((s) => s.submittedAt).length;
+  const inProgress = mine.find((s) => !s.submittedAt);
+
+  // Hạn nộp của lượt đang làm; không có lượt đang làm (nộp thẳng kiểu cũ)
+  // thì hạn là giờ đóng phòng.
+  let deadline: Date | null = null;
+  if (inProgress?.startedAt) {
+    deadline = attemptDeadline(
+      inProgress.startedAt,
+      room.durationMinutes,
+      room.closeAt
+    );
+  } else if (room.closeAt) {
+    deadline = room.closeAt;
+  }
+  if (deadline && now.getTime() > deadline.getTime() + LATE_GRACE_MS) {
+    return NextResponse.json(
+      { error: "Đã quá thời gian làm bài." },
+      { status: 403 }
+    );
+  }
+  if (!inProgress && !canStartAttempt(submittedCount, room.maxAttempts)) {
+    return NextResponse.json(
+      { error: `Bạn đã làm đủ ${room.maxAttempts} lượt cho phòng thi này.` },
+      { status: 403 }
+    );
+  }
+
+  // Gỡ xáo: cùng seed như lúc phát đề (tên đã lưu ở lượt làm nếu có).
+  const seedName = inProgress?.studentName ?? studentName;
+  const seed = hashString(`${room.code}:${seedName}`);
   const originalAnswers = unshuffleStudentAnswers(
     exam.parts,
     answers,
@@ -96,30 +150,31 @@ export async function POST(
 
   // totalScore chỉ có khi đã chấm xong (không còn tự luận chờ chấm);
   // ngược lại để null chờ giáo viên chấm tự luận.
-  // Nộp lại (cùng tên trong cùng phòng) thì cập nhật bài cũ thay vì tạo dòng
-  // mới — điểm tự luận đã chấm trước đó bị reset vì bài làm đã đổi.
+  const startedAt = inProgress?.startedAt ?? null;
+  const durationSeconds = startedAt
+    ? Math.max(
+        0,
+        Math.round(
+          (Math.min(now.getTime(), deadline?.getTime() ?? now.getTime()) -
+            startedAt.getTime()) /
+            1000
+        )
+      )
+    : null;
   const newScores = {
     answers: originalAnswers,
     autoScore: String(result.autoScaled),
     essayScores: {},
     totalScore: result.scaledTotal !== null ? String(result.scaledTotal) : null,
+    submittedAt: now,
+    durationSeconds,
   };
-  const existing = await db
-    .select()
-    .from(submissions)
-    .where(
-      and(
-        eq(submissions.roomId, room.id),
-        eq(submissions.studentName, studentName)
-      )
-    )
-    .limit(1);
-  const row = existing[0]
+  const row = inProgress
     ? (
         await db
           .update(submissions)
           .set(newScores)
-          .where(eq(submissions.id, existing[0].id))
+          .where(eq(submissions.id, inProgress.id))
           .returning()
       )[0]
     : (
@@ -129,6 +184,8 @@ export async function POST(
             roomId: room.id,
             studentName,
             classId: room.classId,
+            startedAt: null,
+            attemptNo: submittedCount + 1,
             ...newScores,
           })
           .returning()
@@ -138,6 +195,10 @@ export async function POST(
     autoScore: result.autoScaled,
     totalScore: result.scaledTotal,
     essayPending: !result.fullyGraded,
+    attemptNumber: row?.attemptNo ?? submittedCount + 1,
+    attemptsUsed: submittedCount + 1,
+    maxAttempts: room.maxAttempts,
+    durationSeconds,
     submittedAt: row?.submittedAt ?? now,
   });
 }

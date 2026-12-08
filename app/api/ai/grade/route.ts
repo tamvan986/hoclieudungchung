@@ -85,6 +85,12 @@ export async function POST(req: Request) {
       { status: 403 }
     );
   }
+  if (!row.submission.submittedAt) {
+    return NextResponse.json(
+      { error: "Học sinh đang làm bài, chưa nộp nên chưa chấm được." },
+      { status: 409 }
+    );
+  }
 
   const question = row.exam.parts.essay.find((q) => q.id === questionId);
   if (!question) {

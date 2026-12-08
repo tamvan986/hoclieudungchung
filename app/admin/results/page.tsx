@@ -5,11 +5,12 @@ import { getSession } from "@/lib/auth";
 import { getDb, isDbConfigured } from "@/lib/db";
 import { classes, exams, rooms, submissions } from "@/lib/db/schema";
 import { scoreSubmission } from "@/lib/scoring";
+import { fmtDateTimeVN, fmtDurationSeconds } from "@/lib/exam-window";
 
 export const dynamic = "force-dynamic";
 
 function fmtDate(d: Date | string): string {
-  return new Date(d).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+  return fmtDateTimeVN(d);
 }
 
 function fmtScore(v: number | null): string {
@@ -64,6 +65,8 @@ export default async function ResultsPage({
     essayScore: number | null;
     totalScore: number | null;
     fullyGraded: boolean;
+    attemptNo: number;
+    durationSeconds: number | null;
     submittedAt: Date;
   }[] = [];
 
@@ -82,13 +85,17 @@ export default async function ResultsPage({
       .where(eq(classes.teacherId, session.id));
     const classMap = new Map(myClasses.map((c) => [c.id, c.name]));
 
-    const subs =
+    const allSubs =
       roomIds.length === 0
         ? []
         : await db
             .select()
             .from(submissions)
             .where(inArray(submissions.roomId, roomIds));
+    // Chỉ bài ĐÃ NỘP mới là kết quả; lượt đang làm dở bỏ qua.
+    const subs = allSubs.filter(
+      (x): x is typeof x & { submittedAt: Date } => x.submittedAt !== null
+    );
 
     const totalPoints = Number(selectedExam.totalPoints) || 10;
     tableRows = subs.map((s) => {
@@ -110,6 +117,8 @@ export default async function ResultsPage({
             : null,
         totalScore: sc.scaledTotal,
         fullyGraded: sc.fullyGraded,
+        attemptNo: s.attemptNo,
+        durationSeconds: s.durationSeconds,
         submittedAt: s.submittedAt,
       };
     });
@@ -229,10 +238,12 @@ export default async function ResultsPage({
                     <th>Học sinh</th>
                     <th>Lớp</th>
                     <th>Phòng</th>
+                    <th>Lượt làm</th>
                     <th>Điểm trắc nghiệm</th>
                     <th>Điểm tự luận</th>
                     <th>Tổng điểm</th>
                     <th>Trạng thái chấm</th>
+                    <th>Thời gian làm</th>
                     <th>Thời gian nộp</th>
                   </tr>
                 </thead>
@@ -246,6 +257,7 @@ export default async function ResultsPage({
                       </td>
                       <td>{r.className}</td>
                       <td>{r.roomName}</td>
+                      <td>{r.attemptNo}</td>
                       <td>{fmtScore(r.autoScore)}</td>
                       <td>{fmtScore(r.essayScore)}</td>
                       <td>
@@ -260,6 +272,7 @@ export default async function ResultsPage({
                           </span>
                         )}
                       </td>
+                      <td>{fmtDurationSeconds(r.durationSeconds)}</td>
                       <td>{fmtDate(r.submittedAt)}</td>
                     </tr>
                   ))}

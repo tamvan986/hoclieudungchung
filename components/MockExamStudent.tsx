@@ -1,6 +1,7 @@
 "use client";
 
-// Học sinh làm đề thi thử: nhập tên + lớp → làm bài tính giờ (giờ bắt đầu
+// Học sinh làm đề thi thử: nhập tên + lớp → xem thông tin lượt làm (thời
+// hạn, khung giờ mở/đóng, số lượt) → bấm Bắt đầu mới tính giờ (giờ bắt đầu
 // do server ghi) → nộp → xem điểm, đáp án từng câu và bảng xếp hạng.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MathText } from "@/components/Katex";
@@ -11,15 +12,31 @@ import {
   type StudentAnswers,
 } from "@/lib/exam-types";
 import type { LeaderboardRow, ReviewItem } from "@/lib/mock";
+import {
+  fmtDateTimeVN,
+  fmtDurationSeconds,
+  type AttemptInfo,
+} from "@/lib/exam-window";
+import ExamAttemptConfirm from "@/components/ExamAttemptConfirm";
 
 interface StartPayload {
   attemptId: number;
   resumed: boolean;
+  attemptNumber: number;
+  attemptsUsed: number;
+  maxAttempts: number;
   remainingSeconds: number;
+  deadline: string;
+  serverNow: string;
+  closeAt: string | null;
+  warningShortWindow: boolean;
   mock: {
     title: string;
     code: string;
     durationMinutes: number;
+    maxAttempts: number;
+    openAt: string | null;
+    closeAt: string | null;
     showAnswers: boolean;
     showLeaderboard: boolean;
   };
@@ -37,6 +54,9 @@ interface SubmitResult {
   totalScore: number | null;
   essayPending: boolean;
   durationSeconds: number;
+  attemptNumber: number;
+  attemptsUsed: number;
+  maxAttempts: number;
   review: ReviewItem[] | null;
   parts: ExamParts | null;
   leaderboard: LeaderboardRow[] | null;
@@ -49,8 +69,13 @@ function fmtClock(totalSeconds: number): string {
   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 }
 
+function answersKey(code: string, attemptId: number): string {
+  return `mock-answers-${code}-${attemptId}`;
+}
+
 export default function MockExamStudent({ code }: { code: string }) {
-  const [step, setStep] = useState<"info" | "exam" | "done">("info");
+  const [step, setStep] = useState<"info" | "confirm" | "exam" | "done">("info");
+  const [info, setInfo] = useState<AttemptInfo | null>(null);
   const [studentName, setStudentName] = useState("");
   const [className, setClassName] = useState("");
   const [data, setData] = useState<StartPayload | null>(null);
@@ -62,6 +87,7 @@ export default function MockExamStudent({ code }: { code: string }) {
   const [submitting, setSubmitting] = useState(false);
   const deadlineRef = useRef(0);
   const submittedRef = useRef(false);
+  const autoSubmitFailedRef = useRef(false);
   const submitRef = useRef<() => void>(() => {});
 
   const parts = data?.exam.parts ?? null;
@@ -73,6 +99,33 @@ export default function MockExamStudent({ code }: { code: string }) {
     [parts]
   );
 
+  // Nhớ họ tên/lớp trong phiên để tải lại trang khỏi nhập lại.
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(`mock-student-${code}`);
+      if (raw) {
+        const saved = JSON.parse(raw) as { studentName?: string; className?: string };
+        if (saved.studentName) setStudentName(saved.studentName);
+        if (saved.className) setClassName(saved.className);
+      }
+    } catch {
+      // Bỏ qua.
+    }
+  }, [code]);
+
+  // Tự lưu đáp án vào máy để tải lại trang vẫn còn bài đang làm dở.
+  useEffect(() => {
+    if (step !== "exam" || !data) return;
+    try {
+      localStorage.setItem(
+        answersKey(code, data.attemptId),
+        JSON.stringify(answers)
+      );
+    } catch {
+      // Bộ nhớ trình duyệt đầy / bị chặn: bỏ qua.
+    }
+  }, [answers, step, data, code]);
+
   useEffect(() => {
     if (step !== "exam" || !data) return;
     const tick = () => {
@@ -81,14 +134,15 @@ export default function MockExamStudent({ code }: { code: string }) {
         Math.ceil((deadlineRef.current - Date.now()) / 1000)
       );
       setRemaining(left);
-      if (left <= 0) submitRef.current();
+      if (left <= 0 && !autoSubmitFailedRef.current) submitRef.current();
     };
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
   }, [step, data]);
 
-  async function start() {
+  /** Bước 1: xem thông tin lượt làm — chưa tính giờ. */
+  async function fetchInfo() {
     if (!studentName.trim()) {
       setError("Vui lòng nhập họ tên.");
       return;
@@ -97,6 +151,44 @@ export default function MockExamStudent({ code }: { code: string }) {
       setError("Vui lòng nhập lớp.");
       return;
     }
+    setError("");
+    setLoading(true);
+    try {
+      sessionStorage.setItem(
+        `mock-student-${code}`,
+        JSON.stringify({
+          studentName: studentName.trim(),
+          className: className.trim(),
+        })
+      );
+    } catch {
+      // Bỏ qua.
+    }
+    try {
+      const res = await fetch(`/api/thi-thu/${encodeURIComponent(code)}/info`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentName: studentName.trim(),
+          className: className.trim(),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(json.error ?? "Không lấy được thông tin đề thi thử. Hãy thử lại.");
+        return;
+      }
+      setInfo(json.info as AttemptInfo);
+      setStep("confirm");
+    } catch {
+      setError("Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  /** Bước 2: bấm Bắt đầu — server ghi giờ bắt đầu, đồng hồ chạy từ đây. */
+  async function start() {
     setError("");
     setLoading(true);
     try {
@@ -115,7 +207,23 @@ export default function MockExamStudent({ code }: { code: string }) {
       }
       const payload = json as StartPayload;
       setData(payload);
-      deadlineRef.current = Date.now() + payload.remainingSeconds * 1000;
+      // Khôi phục đáp án đã lưu dở của đúng lượt này (nếu tải lại trang).
+      let restored: StudentAnswers = {};
+      try {
+        const raw = localStorage.getItem(answersKey(code, payload.attemptId));
+        if (raw) restored = JSON.parse(raw) as StudentAnswers;
+      } catch {
+        restored = {};
+      }
+      setAnswers(restored);
+      submittedRef.current = false;
+      autoSubmitFailedRef.current = false;
+      // Mốc hạn nộp theo đồng hồ server (chênh lệch giờ máy học sinh không
+      // làm sai đồng hồ đếm ngược).
+      deadlineRef.current =
+        Date.now() +
+        (new Date(payload.deadline).getTime() -
+          new Date(payload.serverNow).getTime());
       setRemaining(payload.remainingSeconds);
       setStep("exam");
     } catch {
@@ -140,13 +248,20 @@ export default function MockExamStudent({ code }: { code: string }) {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         submittedRef.current = false;
+        if (auto) autoSubmitFailedRef.current = true;
         setError(json.error ?? "Nộp bài thất bại. Hãy thử lại.");
         return;
+      }
+      try {
+        localStorage.removeItem(answersKey(code, data.attemptId));
+      } catch {
+        // Bỏ qua.
       }
       setResult(json as SubmitResult);
       setStep("done");
     } catch {
       submittedRef.current = false;
+      if (auto) autoSubmitFailedRef.current = true;
       setError("Không kết nối được máy chủ. Bài làm vẫn còn, hãy nộp lại.");
     } finally {
       setSubmitting(false);
@@ -159,8 +274,9 @@ export default function MockExamStudent({ code }: { code: string }) {
       <div className="card">
         <h2>Đề thi thử</h2>
         <p className="muted">
-          Nhập họ tên và lớp rồi bấm “Bắt đầu làm bài”. Đồng hồ chạy ngay khi đề
-          hiện ra; hết giờ hệ thống tự nộp bài.
+          Nhập họ tên và lớp để xem thời hạn làm bài, khung giờ mở/đóng và số
+          lượt làm. Đồng hồ chỉ chạy khi em bấm “Bắt đầu làm bài”; hết giờ hệ
+          thống tự nộp bài.
         </p>
         {error && <p className="alert alert-error">{error}</p>}
         <label className="label" htmlFor="mockName">Họ tên</label>
@@ -183,13 +299,30 @@ export default function MockExamStudent({ code }: { code: string }) {
         <div style={{ marginTop: "1rem" }}>
           <button
             className="btn btn-primary"
-            onClick={() => void start()}
+            onClick={() => void fetchInfo()}
             disabled={loading}
           >
-            {loading ? "Đang lấy đề…" : "Bắt đầu làm bài"}
+            {loading ? "Đang kiểm tra…" : "Xem thông tin lượt làm"}
           </button>
         </div>
       </div>
+    );
+  }
+
+  if (step === "confirm" && info) {
+    return (
+      <ExamAttemptConfirm
+        info={info}
+        studentName={studentName.trim()}
+        className={className.trim()}
+        starting={loading}
+        error={error}
+        onStart={() => void start()}
+        onBack={() => {
+          setError("");
+          setStep("info");
+        }}
+      />
     );
   }
 
@@ -240,6 +373,13 @@ export default function MockExamStudent({ code }: { code: string }) {
             Học sinh: <strong>{studentName.trim()}</strong> — Lớp{" "}
             <strong>{className.trim()}</strong> · Đề:{" "}
             <strong>{data.mock.title}</strong>
+            <br />
+            Lượt làm thứ <strong>{result.attemptNumber}</strong>
+            {result.maxAttempts > 0
+              ? ` / tối đa ${result.maxAttempts} lượt`
+              : " (không giới hạn lượt)"}{" "}
+            · Thời gian làm:{" "}
+            <strong>{fmtDurationSeconds(result.durationSeconds)}</strong>
           </p>
           <div className="stat-grid">
             <div className="stat-card">
@@ -340,7 +480,12 @@ export default function MockExamStudent({ code }: { code: string }) {
             <strong>{data.mock.title}</strong>
             <div className="muted">
               {studentName.trim()} — Lớp {className.trim()} · {totalQuestions} câu
+              {" "}· Lượt {data.attemptNumber}
+              {data.maxAttempts > 0 ? `/${data.maxAttempts}` : ""}
               {data.resumed ? " · Đang làm tiếp lượt cũ" : ""}
+              {data.closeAt
+                ? ` · Đóng lúc ${fmtDateTimeVN(data.closeAt)}`
+                : ""}
             </div>
           </div>
           <div className={`timer ${remaining > 300 ? "ok" : ""}`}>
@@ -349,6 +494,12 @@ export default function MockExamStudent({ code }: { code: string }) {
         </div>
       </div>
       {error && <p className="alert alert-error">{error}</p>}
+      {data.warningShortWindow && (
+        <p className="alert alert-warn">
+          Đề đóng lúc {fmtDateTimeVN(data.closeAt)} — bài sẽ tự nộp lúc đó,
+          sớm hơn thời hạn {data.mock.durationMinutes} phút.
+        </p>
+      )}
 
       {parts.mcq.length > 0 && (
         <div className="card">

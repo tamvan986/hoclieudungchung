@@ -36,12 +36,31 @@ export async function PATCH(
   if (typeof body?.showAnswers === "boolean") patch.showAnswers = body.showAnswers;
   if (typeof body?.showLeaderboard === "boolean")
     patch.showLeaderboard = body.showLeaderboard;
-  if (Number.isFinite(Number(body?.durationMinutes)) && Number(body.durationMinutes) > 0)
-    patch.durationMinutes = Math.round(Number(body.durationMinutes));
-  if (Number.isFinite(Number(body?.maxAttempts)))
-    patch.maxAttempts = Math.max(0, Math.round(Number(body.maxAttempts)));
+  if ("durationMinutes" in body) {
+    const d = Number(body.durationMinutes);
+    if (!Number.isFinite(d) || d <= 0)
+      return errorResponse("Thời hạn làm bài phải lớn hơn 0 phút.", 400);
+    patch.durationMinutes = Math.round(d);
+  }
+  if ("maxAttempts" in body) {
+    const m = Number(body.maxAttempts);
+    if (!Number.isFinite(m) || m < 0)
+      return errorResponse(
+        "Số lần làm tối đa phải từ 0 trở lên (0 = không giới hạn).",
+        400
+      );
+    patch.maxAttempts = Math.round(m);
+  }
   if ("openAt" in body) patch.openAt = body.openAt ? new Date(body.openAt) : null;
   if ("closeAt" in body) patch.closeAt = body.closeAt ? new Date(body.closeAt) : null;
+  if (patch.openAt && Number.isNaN(patch.openAt.getTime()))
+    return errorResponse("Thời gian mở không hợp lệ.", 400);
+  if (patch.closeAt && Number.isNaN(patch.closeAt.getTime()))
+    return errorResponse("Thời gian đóng không hợp lệ.", 400);
+  const nextOpenAt = "openAt" in patch ? patch.openAt : rows[0].openAt;
+  const nextCloseAt = "closeAt" in patch ? patch.closeAt : rows[0].closeAt;
+  if (nextOpenAt && nextCloseAt && nextCloseAt <= nextOpenAt)
+    return errorResponse("Thời gian đóng phải sau thời gian mở.", 400);
   const updated = await db
     .update(mockExams)
     .set(patch)

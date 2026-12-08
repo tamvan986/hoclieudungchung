@@ -1,6 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import {
+  fmtDateTimeVN,
+  maxAttemptsLabel,
+  toDatetimeLocalValue,
+} from "@/lib/exam-window";
 
 interface ExamItem {
   id: number;
@@ -26,6 +31,7 @@ interface RoomItem {
   durationMinutes: number;
   openAt: string | null;
   closeAt: string | null;
+  maxAttempts: number;
   code: string;
   shuffleQuestions: boolean;
   shuffleAnswers: boolean;
@@ -52,14 +58,7 @@ function roomStatus(r: RoomItem): { label: string; cls: string } {
 }
 
 function fmtTime(v: string | null): string {
-  if (!v) return "—";
-  return new Date(v).toLocaleString("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return fmtDateTimeVN(v);
 }
 
 export default function AssignManager() {
@@ -76,6 +75,7 @@ export default function AssignManager() {
 
   const [roomName, setRoomName] = useState("");
   const [duration, setDuration] = useState(45);
+  const [maxAttempts, setMaxAttempts] = useState(1);
   const [openAt, setOpenAt] = useState("");
   const [closeAt, setCloseAt] = useState("");
   const [code, setCode] = useState("");
@@ -83,6 +83,17 @@ export default function AssignManager() {
   const [shuffleA, setShuffleA] = useState(false);
   const [creating, setCreating] = useState(false);
   const [copied, setCopied] = useState<string>("");
+
+  // Sửa cài đặt một phòng đã tạo (thời hạn / khung giờ / số lần làm...).
+  const [editing, setEditing] = useState<RoomItem | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editDuration, setEditDuration] = useState(45);
+  const [editMaxAttempts, setEditMaxAttempts] = useState(1);
+  const [editOpenAt, setEditOpenAt] = useState("");
+  const [editCloseAt, setEditCloseAt] = useState("");
+  const [editShuffleQ, setEditShuffleQ] = useState(false);
+  const [editShuffleA, setEditShuffleA] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const loadRooms = useCallback(async () => {
     try {
@@ -159,6 +170,7 @@ export default function AssignManager() {
           classId: selectedClassId,
           name: roomName.trim(),
           durationMinutes: duration,
+          maxAttempts,
           openAt: openAt ? new Date(openAt).toISOString() : null,
           closeAt: closeAt ? new Date(closeAt).toISOString() : null,
           code: code.trim() || undefined,
@@ -180,6 +192,53 @@ export default function AssignManager() {
       setError("Không kết nối được máy chủ.");
     } finally {
       setCreating(false);
+    }
+  }
+
+  function startEdit(r: RoomItem) {
+    setEditing(r);
+    setEditName(r.name);
+    setEditDuration(r.durationMinutes);
+    setEditMaxAttempts(r.maxAttempts ?? 1);
+    setEditOpenAt(toDatetimeLocalValue(r.openAt));
+    setEditCloseAt(toDatetimeLocalValue(r.closeAt));
+    setEditShuffleQ(r.shuffleQuestions);
+    setEditShuffleA(r.shuffleAnswers);
+    setError("");
+    setNotice("");
+  }
+
+  async function saveEdit() {
+    if (!editing) return;
+    setSavingEdit(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await fetch(`/api/rooms/by-id/${editing.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: editName.trim(),
+          durationMinutes: editDuration,
+          maxAttempts: editMaxAttempts,
+          openAt: editOpenAt ? new Date(editOpenAt).toISOString() : null,
+          closeAt: editCloseAt ? new Date(editCloseAt).toISOString() : null,
+          shuffleQuestions: editShuffleQ,
+          shuffleAnswers: editShuffleA,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.error || "Không sửa được phòng thi.");
+        return;
+      }
+      setNotice(`Đã sửa cài đặt phòng thi "${data.room.name}".`);
+      setEditing(null);
+      await loadRooms();
+    } catch {
+      setError("Không kết nối được máy chủ.");
+    } finally {
+      setSavingEdit(false);
     }
   }
 
@@ -307,20 +366,39 @@ export default function AssignManager() {
           onChange={(e) => setRoomName(e.target.value)}
           placeholder="Ví dụ: Kiểm tra 45 phút — 12A1"
         />
+        <p className="muted">
+          Học sinh bắt đầu bất cứ lúc nào trong khung giờ mở; đồng hồ chỉ chạy
+          khi học sinh bấm “Bắt đầu”. Hạn nộp của mỗi lượt là lúc sớm hơn trong
+          hai mốc: bắt đầu + thời hạn làm bài, hoặc giờ đóng.
+        </p>
         <div className="form-row">
           <div>
-            <label className="label">Thời lượng (phút)</label>
+            <label className="label">Thời hạn làm bài (phút)</label>
             <input
               className="input"
               type="number"
-              min={5}
+              min={1}
               max={300}
               value={duration}
               onChange={(e) => setDuration(Number(e.target.value) || 45)}
             />
           </div>
           <div>
-            <label className="label">Thời gian mở đề</label>
+            <label className="label">
+              Số lần làm tối đa (0 = không giới hạn)
+            </label>
+            <input
+              className="input"
+              type="number"
+              min={0}
+              value={maxAttempts}
+              onChange={(e) =>
+                setMaxAttempts(Math.max(0, Number(e.target.value) || 0))
+              }
+            />
+          </div>
+          <div>
+            <label className="label">Mở từ (để trống = mở ngay)</label>
             <input
               className="input"
               type="datetime-local"
@@ -329,7 +407,7 @@ export default function AssignManager() {
             />
           </div>
           <div>
-            <label className="label">Thời gian đóng đề</label>
+            <label className="label">Đóng lúc (để trống = không đóng)</label>
             <input
               className="input"
               type="datetime-local"
@@ -390,6 +468,92 @@ export default function AssignManager() {
         </div>
       </div>
 
+      {/* Sửa cài đặt phòng đã tạo */}
+      {editing && (
+        <div className="card">
+          <h2>Sửa cài đặt phòng thi “{editing.name}”</h2>
+          <label className="label">Tên phòng thi</label>
+          <input
+            className="input"
+            value={editName}
+            onChange={(e) => setEditName(e.target.value)}
+          />
+          <div className="form-row">
+            <div>
+              <label className="label">Thời hạn làm bài (phút)</label>
+              <input
+                className="input"
+                type="number"
+                min={1}
+                max={300}
+                value={editDuration}
+                onChange={(e) => setEditDuration(Number(e.target.value) || 45)}
+              />
+            </div>
+            <div>
+              <label className="label">
+                Số lần làm tối đa (0 = không giới hạn)
+              </label>
+              <input
+                className="input"
+                type="number"
+                min={0}
+                value={editMaxAttempts}
+                onChange={(e) =>
+                  setEditMaxAttempts(Math.max(0, Number(e.target.value) || 0))
+                }
+              />
+            </div>
+            <div>
+              <label className="label">Mở từ (để trống = mở ngay)</label>
+              <input
+                className="input"
+                type="datetime-local"
+                value={editOpenAt}
+                onChange={(e) => setEditOpenAt(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="label">Đóng lúc (để trống = không đóng)</label>
+              <input
+                className="input"
+                type="datetime-local"
+                value={editCloseAt}
+                onChange={(e) => setEditCloseAt(e.target.value)}
+              />
+            </div>
+          </div>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={editShuffleQ}
+              onChange={(e) => setEditShuffleQ(e.target.checked)}
+            />
+            Đảo thứ tự câu hỏi
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={editShuffleA}
+              onChange={(e) => setEditShuffleA(e.target.checked)}
+            />
+            Đảo thứ tự đáp án
+          </label>
+          <div style={{ marginTop: "0.75rem", display: "flex", gap: "0.5rem" }}>
+            <button
+              className="btn btn-primary"
+              onClick={() => void saveEdit()}
+              disabled={savingEdit}
+            >
+              {savingEdit ? "Đang lưu…" : "Lưu cài đặt"}
+            </button>
+            <button className="btn" onClick={() => setEditing(null)}>
+              Hủy
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Danh sách phòng đã tạo */}
       <div className="card">
         <h2>Danh sách phòng thi đã tạo</h2>
@@ -416,7 +580,9 @@ export default function AssignManager() {
                       <strong>{r.name}</strong>
                       <br />
                       <span className="muted" style={{ fontSize: "0.85rem" }}>
-                        {r.durationMinutes} phút · Mở: {fmtTime(r.openAt)} · Đóng: {fmtTime(r.closeAt)}
+                        Thời hạn {r.durationMinutes} phút · Tối đa{" "}
+                        {maxAttemptsLabel(r.maxAttempts ?? 1)} · Mở từ:{" "}
+                        {fmtTime(r.openAt)} · Đóng lúc: {fmtTime(r.closeAt)}
                       </span>
                     </td>
                     <td>{r.examTitle}</td>
@@ -430,6 +596,9 @@ export default function AssignManager() {
                     <td style={{ whiteSpace: "nowrap" }}>
                       <button className="btn btn-sm" onClick={() => copyLink(r)}>
                         {copied === r.code ? "Đã sao chép ✓" : "Sao chép link"}
+                      </button>{" "}
+                      <button className="btn btn-sm" onClick={() => startEdit(r)}>
+                        Sửa cài đặt
                       </button>{" "}
                       <button className="btn btn-sm btn-danger" onClick={() => deleteRoom(r)}>
                         Xóa

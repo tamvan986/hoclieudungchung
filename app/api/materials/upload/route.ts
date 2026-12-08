@@ -4,33 +4,35 @@
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
+import {
+  BLOB_NOT_CONFIGURED_MESSAGE,
+  MATERIAL_ALLOWED_TYPES,
+} from "@/lib/material-upload";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const ALLOWED_TYPES = [
-  "application/pdf",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "application/vnd.ms-excel",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  "application/vnd.ms-powerpoint",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  "image/png",
-  "image/jpeg",
-  "image/gif",
-  "image/webp",
-  "text/plain",
-  "application/zip",
-];
+// GET — kiểm tra nhanh cấu hình kho Blob để giao diện hiện đúng nguyên
+// nhân khi tải thẳng thất bại (thư viện client chỉ báo lỗi chung chung).
+export async function GET() {
+  const configured = Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+  const session = await getSession();
+  return NextResponse.json({
+    ok: configured && Boolean(session),
+    configured,
+    loggedIn: Boolean(session),
+    error: !configured
+      ? BLOB_NOT_CONFIGURED_MESSAGE
+      : !session
+        ? "Chưa đăng nhập. Vui lòng đăng nhập lại."
+        : undefined,
+  });
+}
 
 export async function POST(req: Request) {
   if (!process.env.BLOB_READ_WRITE_TOKEN) {
     return NextResponse.json(
-      {
-        error:
-          "Chưa cấu hình kho lưu trữ file (BLOB_READ_WRITE_TOKEN). Thầy vào Vercel → Storage → Create Database → Blob để tạo, biến môi trường sẽ tự được thêm, rồi Redeploy.",
-      },
+      { error: BLOB_NOT_CONFIGURED_MESSAGE },
       { status: 503 }
     );
   }
@@ -50,7 +52,7 @@ export async function POST(req: Request) {
       body,
       request: req,
       onBeforeGenerateToken: async () => ({
-        allowedContentTypes: ALLOWED_TYPES,
+        allowedContentTypes: MATERIAL_ALLOWED_TYPES,
         maximumSizeInBytes: 50 * 1024 * 1024,
         addRandomSuffix: true,
         tokenPayload: JSON.stringify({ teacherId: session.id }),

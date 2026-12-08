@@ -39,6 +39,7 @@ export default function MaterialsManager() {
   const [items, setItems] = useState<Material[]>([]);
   const [error, setError] = useState("");
   const [ok, setOk] = useState("");
+  const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState("");
   const [gradeFilter, setGradeFilter] = useState("");
@@ -83,9 +84,39 @@ export default function MaterialsManager() {
       (!topicFilter || i.topic === topicFilter)
   );
 
+  // Đường dự phòng: gửi file qua máy chủ (tối đa 4 MB) khi tải thẳng
+  // từ trình duyệt thất bại.
+  async function uploadViaServer(f: File): Promise<{ url: string }> {
+    const form = new FormData();
+    form.append("file", f);
+    const res = await fetch("/api/materials/upload-server", {
+      method: "POST",
+      body: form,
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.url) {
+      throw new Error(json.error ?? "Tải file qua máy chủ thất bại.");
+    }
+    return { url: json.url as string };
+  }
+
+  // Hỏi máy chủ nguyên nhân thật khi tải thẳng lỗi, vì thư viện Blob
+  // phía trình duyệt chỉ báo câu chung chung "Failed to retrieve…".
+  async function diagnoseUploadError(): Promise<string> {
+    try {
+      const res = await fetch("/api/materials/upload");
+      const json = await res.json().catch(() => ({}));
+      if (json.error) return json.error as string;
+    } catch {
+      // Bỏ qua lỗi chẩn đoán, dùng thông báo mặc định bên dưới.
+    }
+    return "Tải thẳng từ trình duyệt thất bại. Thầy kiểm tra kho Blob trên Vercel đã kết nối với project hoclieudungchung và đã Redeploy bản mới nhất chưa, rồi thử lại.";
+  }
+
   async function handleUpload() {
     setError("");
     setOk("");
+    setStatus("");
     if (!file) {
       setError("Thầy chọn file trước nhé (Word, PDF, Excel, PowerPoint, ảnh…).");
       return;
@@ -96,10 +127,33 @@ export default function MaterialsManager() {
     }
     setBusy(true);
     try {
-      const blob = await upload(`hoc-lieu/${file.name}`, file, {
-        access: "public",
-        handleUploadUrl: "/api/materials/upload",
-      });
+      let blob: { url: string };
+      try {
+        setStatus("Đang tải file lên kho…");
+        blob = await upload(`hoc-lieu/${file.name}`, file, {
+          access: "public",
+          handleUploadUrl: "/api/materials/upload",
+        });
+      } catch (clientError) {
+        if (file.size > 4 * 1024 * 1024) {
+          const reason = await diagnoseUploadError();
+          throw new Error(
+            `${reason} File này lớn hơn 4 MB nên không đi qua đường tải dự phòng được.`
+          );
+        }
+        setStatus(
+          "Tải thẳng chưa được, đang thử lại qua đường dự phòng của máy chủ…"
+        );
+        try {
+          blob = await uploadViaServer(file);
+        } catch (serverError) {
+          const reason = await diagnoseUploadError();
+          const detail =
+            serverError instanceof Error ? serverError.message : "";
+          throw new Error(detail && detail !== reason ? `${reason} (${detail})` : reason);
+        }
+      }
+      setStatus("Đã tải file, đang lưu vào kho học liệu…");
       const res = await fetch("/api/materials", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -130,6 +184,7 @@ export default function MaterialsManager() {
       );
     } finally {
       setBusy(false);
+      setStatus("");
     }
   }
 
@@ -186,6 +241,7 @@ export default function MaterialsManager() {
       </div>
       {error && <p className="alert alert-error">{error}</p>}
       {ok && <p className="alert alert-ok">{ok}</p>}
+      {status && <p className="alert alert-info">{status}</p>}
 
       {tab === "mine" && (
       <section className="card">

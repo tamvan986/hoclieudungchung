@@ -8,6 +8,7 @@ import {
   requireDb,
   requireTeacher,
 } from "@/lib/api-helpers";
+import { studentKey } from "@/lib/mock";
 
 export const dynamic = "force-dynamic";
 
@@ -40,10 +41,22 @@ export async function GET(
     .where(eq(mockAttempts.mockExamId, id))
     .orderBy(desc(mockAttempts.submittedAt));
   const submitted = attempts.filter((a) => a.submittedAt);
+  // Lượt thứ mấy của từng học sinh (theo thứ tự bắt đầu, cũ -> mới).
+  const attemptNoById = new Map<number, number>();
+  const countByStudent = new Map<string, number>();
+  for (const a of [...submitted].sort(
+    (x, y) => x.startedAt.getTime() - y.startedAt.getTime()
+  )) {
+    const k = studentKey(a.studentName, a.className);
+    const n = (countByStudent.get(k) ?? 0) + 1;
+    countByStudent.set(k, n);
+    attemptNoById.set(a.id, n);
+  }
   const results = submitted.map((a) => ({
     id: a.id,
     studentName: a.studentName,
     className: a.className,
+    attemptNumber: attemptNoById.get(a.id) ?? 1,
     autoScore: a.autoScore === null ? null : Number(a.autoScore),
     totalScore: a.totalScore === null ? null : Number(a.totalScore),
     essayPending: a.essayPending,
@@ -52,18 +65,20 @@ export async function GET(
   }));
   const format = new URL(req.url).searchParams.get("format");
   if (format === "csv") {
-    const header = "Họ tên,Lớp,Điểm trắc nghiệm,Tổng điểm,Thời gian làm (giây),Nộp lúc";
+    const header =
+      "Họ tên,Lớp,Lượt làm,Điểm trắc nghiệm,Tổng điểm,Thời gian làm (giây),Nộp lúc";
     const lines = results.map((r) =>
       [
         csvCell(r.studentName),
         csvCell(r.className),
+        csvCell(r.attemptNumber),
         csvCell(r.autoScore),
         csvCell(r.totalScore),
         csvCell(r.durationSeconds),
         csvCell(
           r.submittedAt
             ? new Date(r.submittedAt).toLocaleString("vi-VN", {
-                timeZone: "Asia/Ho_Chi_Minh",
+                timeZone: "Asia/Saigon",
               })
             : ""
         ),

@@ -7,13 +7,14 @@ import { classes, exams, rooms, submissions } from "@/lib/db/schema";
 import { scoreSubmission } from "@/lib/scoring";
 import { MathText } from "@/components/Katex";
 import { PART_TITLES, tfScoringLabel, type EssayScores } from "@/lib/exam-types";
+import { fmtDateTimeVN, fmtDurationSeconds } from "@/lib/exam-window";
 
 export const dynamic = "force-dynamic";
 
 const LETTERS = ["A", "B", "C", "D"];
 
 function fmtDate(d: Date | string): string {
-  return new Date(d).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+  return fmtDateTimeVN(d);
 }
 
 /** URL gốc của chính app này, để server action gọi lại API nội bộ. */
@@ -67,6 +68,7 @@ async function saveEssayScores(formData: FormData) {
 
   const loaded = await loadOwned(submissionId, session.id);
   if (!loaded) redirect("/admin/results");
+  if (!loaded.sub.submittedAt) redirect(`/admin/results/${submissionId}`);
   const { db, sub, exam } = loaded;
 
   const maxById = new Map(exam.parts.essay.map((q) => [q.id, q.points || 0]));
@@ -116,6 +118,7 @@ async function gradeWithAI(formData: FormData) {
 
   const loaded = await loadOwned(submissionId, session.id);
   if (!loaded) redirect("/admin/results");
+  if (!loaded.sub.submittedAt) redirect(`/admin/results/${submissionId}`);
   const { db, sub, exam } = loaded;
   const question = exam.parts.essay.find((q) => q.id === questionId);
   if (!question) redirect(`/admin/results/${submissionId}`);
@@ -253,6 +256,17 @@ export default async function ResultDetailPage({
     );
   }
   const { sub, room, exam, className } = loaded;
+  if (!sub.submittedAt) {
+    return (
+      <div className="card">
+        <h1>Chi tiết bài nộp</h1>
+        <p className="alert alert-warn">
+          Học sinh <strong>{sub.studentName}</strong> đang làm lượt{" "}
+          {sub.attemptNo}, chưa nộp bài nên chưa có kết quả để chấm.
+        </p>
+      </div>
+    );
+  }
   const totalPoints = Number(exam.totalPoints) || 10;
   const score = scoreSubmission(exam.parts, sub.answers, sub.essayScores, totalPoints);
   const parts = exam.parts;
@@ -285,7 +299,15 @@ export default async function ResultDetailPage({
           <strong>{exam.title}</strong> ({exam.subject} lớp {exam.grade})
         </p>
         <p>
-          Thời gian nộp: <strong>{fmtDate(sub.submittedAt)}</strong>
+          Lượt làm thứ <strong>{sub.attemptNo}</strong>
+          {sub.startedAt ? (
+            <>
+              {" "}· Bắt đầu: <strong>{fmtDate(sub.startedAt)}</strong>
+            </>
+          ) : null}{" "}
+          · Thời gian làm:{" "}
+          <strong>{fmtDurationSeconds(sub.durationSeconds)}</strong> · Thời
+          gian nộp: <strong>{fmtDate(sub.submittedAt)}</strong>
         </p>
         <div className="stat-grid">
           <div className="stat-card">

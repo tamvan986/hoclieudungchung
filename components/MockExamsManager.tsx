@@ -3,6 +3,12 @@
 // Quản lý đề thi thử của giáo viên: tạo từ đề có sẵn, mở/đóng, xem kết quả.
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import {
+  fmtDateTimeVN,
+  fmtDurationSeconds,
+  maxAttemptsLabel,
+  toDatetimeLocalValue,
+} from "@/lib/exam-window";
 
 interface ExamLite {
   id: number;
@@ -33,6 +39,7 @@ interface ResultRow {
   id: number;
   studentName: string;
   className: string;
+  attemptNumber: number;
   autoScore: number | null;
   totalScore: number | null;
   essayPending: boolean;
@@ -41,13 +48,7 @@ interface ResultRow {
 }
 
 function fmtTime(d: string | null): string {
-  if (!d) return "—";
-  return new Date(d).toLocaleString("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return fmtDateTimeVN(d);
 }
 
 export default function MockExamsManager() {
@@ -67,6 +68,17 @@ export default function MockExamsManager() {
   const [showAnswers, setShowAnswers] = useState(true);
   const [showLeaderboard, setShowLeaderboard] = useState(true);
   const [publishNow, setPublishNow] = useState(true);
+
+  // Sửa cài đặt một đề thi thử đã tạo.
+  const [editing, setEditing] = useState<MockExam | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDuration, setEditDuration] = useState("45");
+  const [editMaxAttempts, setEditMaxAttempts] = useState("1");
+  const [editOpenAt, setEditOpenAt] = useState("");
+  const [editCloseAt, setEditCloseAt] = useState("");
+  const [editShowAnswers, setEditShowAnswers] = useState(true);
+  const [editShowLeaderboard, setEditShowLeaderboard] = useState(true);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -136,6 +148,50 @@ export default function MockExamsManager() {
     await load();
   }
 
+  function startEdit(m: MockExam) {
+    setEditing(m);
+    setEditTitle(m.title);
+    setEditDuration(String(m.durationMinutes));
+    setEditMaxAttempts(String(m.maxAttempts));
+    setEditOpenAt(toDatetimeLocalValue(m.openAt));
+    setEditCloseAt(toDatetimeLocalValue(m.closeAt));
+    setEditShowAnswers(m.showAnswers);
+    setEditShowLeaderboard(m.showLeaderboard);
+    setError("");
+    setOk("");
+  }
+
+  async function saveEdit() {
+    if (!editing) return;
+    setSavingEdit(true);
+    setError("");
+    setOk("");
+    try {
+      const res = await fetch(`/api/mock-exams/${editing.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: editTitle,
+          durationMinutes: Number(editDuration),
+          maxAttempts: Number(editMaxAttempts),
+          openAt: editOpenAt ? new Date(editOpenAt).toISOString() : null,
+          closeAt: editCloseAt ? new Date(editCloseAt).toISOString() : null,
+          showAnswers: editShowAnswers,
+          showLeaderboard: editShowLeaderboard,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? "Không sửa được đề thi thử.");
+      setOk(`Đã sửa cài đặt đề thi thử "${json.mockExam.title}".`);
+      setEditing(null);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Không sửa được đề thi thử.");
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
   async function remove(m: MockExam) {
     if (!window.confirm(`Xóa đề thi thử "${m.title}" và toàn bộ kết quả?`))
       return;
@@ -185,6 +241,11 @@ export default function MockExamsManager() {
 
       <section className="card">
         <h2>Tạo đề thi thử từ đề có sẵn</h2>
+        <p className="muted">
+          Học sinh bắt đầu bất cứ lúc nào trong khung giờ mở; đồng hồ chỉ chạy
+          khi học sinh bấm “Bắt đầu”. Hạn nộp của mỗi lượt là lúc sớm hơn trong
+          hai mốc: bắt đầu + thời hạn làm bài, hoặc giờ đóng.
+        </p>
         <label className="label">Chọn đề trong kho đề thi</label>
         <select
           className="select"
@@ -212,7 +273,7 @@ export default function MockExamsManager() {
         />
         <div className="form-row">
           <div>
-            <label className="label">Thời gian làm bài (phút)</label>
+            <label className="label">Thời hạn làm bài (phút)</label>
             <input
               className="input"
               type="number"
@@ -222,7 +283,7 @@ export default function MockExamsManager() {
             />
           </div>
           <div>
-            <label className="label">Số lượt làm tối đa / học sinh (0 = không giới hạn)</label>
+            <label className="label">Số lần làm tối đa (0 = không giới hạn)</label>
             <input
               className="input"
               type="number"
@@ -287,6 +348,90 @@ export default function MockExamsManager() {
         </div>
       </section>
 
+      {editing && (
+        <section className="card">
+          <h2>Sửa cài đặt đề thi thử “{editing.title}”</h2>
+          <label className="label">Tên đề thi thử</label>
+          <input
+            className="input"
+            value={editTitle}
+            onChange={(e) => setEditTitle(e.target.value)}
+          />
+          <div className="form-row">
+            <div>
+              <label className="label">Thời hạn làm bài (phút)</label>
+              <input
+                className="input"
+                type="number"
+                min={1}
+                value={editDuration}
+                onChange={(e) => setEditDuration(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="label">
+                Số lần làm tối đa (0 = không giới hạn)
+              </label>
+              <input
+                className="input"
+                type="number"
+                min={0}
+                value={editMaxAttempts}
+                onChange={(e) => setEditMaxAttempts(e.target.value)}
+              />
+            </div>
+          </div>
+          <div className="form-row">
+            <div>
+              <label className="label">Mở từ (để trống = mở ngay)</label>
+              <input
+                className="input"
+                type="datetime-local"
+                value={editOpenAt}
+                onChange={(e) => setEditOpenAt(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="label">Đóng lúc (để trống = không đóng)</label>
+              <input
+                className="input"
+                type="datetime-local"
+                value={editCloseAt}
+                onChange={(e) => setEditCloseAt(e.target.value)}
+              />
+            </div>
+          </div>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={editShowAnswers}
+              onChange={(e) => setEditShowAnswers(e.target.checked)}
+            />{" "}
+            Nộp xong cho xem đáp án đúng / sai từng câu
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={editShowLeaderboard}
+              onChange={(e) => setEditShowLeaderboard(e.target.checked)}
+            />{" "}
+            Hiện bảng xếp hạng
+          </label>
+          <div style={{ marginTop: "1rem", display: "flex", gap: "0.5rem" }}>
+            <button
+              className="btn btn-primary"
+              onClick={() => void saveEdit()}
+              disabled={savingEdit}
+            >
+              {savingEdit ? "Đang lưu…" : "Lưu cài đặt"}
+            </button>
+            <button className="btn" onClick={() => setEditing(null)}>
+              Hủy
+            </button>
+          </div>
+        </section>
+      )}
+
       <section className="card">
         <h2>Đề thi thử của thầy ({mocks.length})</h2>
         {mocks.length === 0 ? (
@@ -303,16 +448,19 @@ export default function MockExamsManager() {
                 </span>
               </div>
               <p className="muted" style={{ margin: "0.25rem 0" }}>
-                Đề gốc: {m.examTitle} · {m.durationMinutes} phút · Tối đa{" "}
-                {m.maxAttempts === 0 ? "không giới hạn" : `${m.maxAttempts} lượt`}
-                {" "}· Đã nộp: {m.attemptCount} bài · Mở: {fmtTime(m.openAt)} ·
-                Đóng: {fmtTime(m.closeAt)}
+                Đề gốc: {m.examTitle} · Thời hạn {m.durationMinutes} phút ·
+                Tối đa {maxAttemptsLabel(m.maxAttempts)} · Đã nộp:{" "}
+                {m.attemptCount} bài · Mở từ: {fmtTime(m.openAt)} · Đóng lúc:{" "}
+                {fmtTime(m.closeAt)}
                 <br />
                 Link học sinh: <code>/thi-thu/{m.code}</code>
               </p>
               <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
                 <button className="btn btn-sm" onClick={() => copyLink(m.code)}>
                   Sao chép link
+                </button>
+                <button className="btn btn-sm" onClick={() => startEdit(m)}>
+                  Sửa cài đặt
                 </button>
                 <button
                   className="btn btn-sm"
@@ -347,6 +495,7 @@ export default function MockExamsManager() {
                     <tr>
                       <th>Họ tên</th>
                       <th>Lớp</th>
+                      <th>Lượt làm</th>
                       <th>Điểm trắc nghiệm</th>
                       <th>Tổng điểm</th>
                       <th>Thời gian làm</th>
@@ -356,7 +505,7 @@ export default function MockExamsManager() {
                   <tbody>
                     {results[m.id].length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="muted">
+                        <td colSpan={7} className="muted">
                           Chưa có học sinh nộp bài.
                         </td>
                       </tr>
@@ -365,16 +514,13 @@ export default function MockExamsManager() {
                         <tr key={r.id}>
                           <td>{r.studentName}</td>
                           <td>{r.className}</td>
+                          <td>{r.attemptNumber}</td>
                           <td>{r.autoScore ?? "—"}</td>
                           <td>
                             {r.totalScore ?? "—"}
                             {r.essayPending ? " (chờ chấm tự luận)" : ""}
                           </td>
-                          <td>
-                            {r.durationSeconds !== null
-                              ? `${Math.floor(r.durationSeconds / 60)} phút ${r.durationSeconds % 60} giây`
-                              : "—"}
-                          </td>
+                          <td>{fmtDurationSeconds(r.durationSeconds)}</td>
                           <td>{fmtTime(r.submittedAt)}</td>
                         </tr>
                       ))

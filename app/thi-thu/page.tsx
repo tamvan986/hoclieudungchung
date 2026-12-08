@@ -3,18 +3,16 @@ import { desc, eq } from "drizzle-orm";
 import { getDb, isDbConfigured } from "@/lib/db";
 import { exams, mockExams } from "@/lib/db/schema";
 import { mockWindowState } from "@/lib/mock";
+import {
+  fmtDateTimeVN,
+  maxAttemptsLabel,
+  type WindowState,
+} from "@/lib/exam-window";
 
 export const dynamic = "force-dynamic";
 
 function fmtTime(d: Date | null): string {
-  if (!d) return "—";
-  return new Date(d).toLocaleString("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return fmtDateTimeVN(d);
 }
 
 interface OpenMock {
@@ -24,7 +22,10 @@ interface OpenMock {
   subject: string;
   grade: string;
   durationMinutes: number;
+  maxAttempts: number;
+  openAt: Date | null;
   closeAt: Date | null;
+  state: WindowState;
 }
 
 async function getOpenMocks(): Promise<OpenMock[]> {
@@ -39,8 +40,10 @@ async function getOpenMocks(): Promise<OpenMock[]> {
       .orderBy(desc(mockExams.createdAt));
     const examRows = await db.select().from(exams);
     const examById = new Map(examRows.map((e) => [e.id, e]));
+    // Hiện đề đang mở và sắp mở (chưa đến giờ mở vẫn xem được thông tin);
+    // đề đã đóng thì ẩn.
     return rows
-      .filter((m) => mockWindowState(m.openAt, m.closeAt, now) === "open")
+      .filter((m) => mockWindowState(m.openAt, m.closeAt, now) !== "closed")
       .map((m) => ({
         id: m.id,
         title: m.title,
@@ -48,7 +51,10 @@ async function getOpenMocks(): Promise<OpenMock[]> {
         subject: examById.get(m.examId)?.subject ?? "—",
         grade: examById.get(m.examId)?.grade ?? "",
         durationMinutes: m.durationMinutes,
+        maxAttempts: m.maxAttempts,
+        openAt: m.openAt,
         closeAt: m.closeAt,
+        state: mockWindowState(m.openAt, m.closeAt, now),
       }));
   } catch {
     // Bảng mock_exams chưa được tạo (chưa chạy SQL nâng cấp).
@@ -60,13 +66,14 @@ export default async function ThiThuPage() {
   const mocks = await getOpenMocks();
   return (
     <div>
-      <h1>Đề thi thử đang mở</h1>
+      <h1>Đề thi thử</h1>
       <p className="muted">
-        Chọn đề, nhập họ tên và lớp để làm bài. Nộp xong xem điểm ngay.
+        Chọn đề, nhập họ tên và lớp để xem thông tin lượt làm rồi bắt đầu.
+        Đồng hồ chỉ chạy khi em bấm “Bắt đầu”. Nộp xong xem điểm ngay.
       </p>
       <section className="card">
         {mocks.length === 0 ? (
-          <p className="muted">Hiện chưa có đề thi thử nào đang mở.</p>
+          <p className="muted">Hiện chưa có đề thi thử nào đang mở hoặc sắp mở.</p>
         ) : (
           <table className="tbl">
             <thead>
@@ -84,20 +91,26 @@ export default async function ThiThuPage() {
                     <strong>{m.title}</strong>
                     <br />
                     <span className="muted" style={{ fontSize: "0.85rem" }}>
-                      Mã: {m.code} — {m.durationMinutes} phút
+                      Mã: {m.code} — thời hạn {m.durationMinutes} phút · tối
+                      đa {maxAttemptsLabel(m.maxAttempts)}
+                      {m.state === "not-open" ? " · Chưa đến giờ mở" : ""}
                     </span>
                   </td>
                   <td>
                     {m.subject}
                     {m.grade ? ` — Khối ${m.grade}` : ""}
                   </td>
-                  <td>Đóng: {fmtTime(m.closeAt)}</td>
+                  <td>
+                    Mở từ: {fmtTime(m.openAt)}
+                    <br />
+                    Đóng lúc: {fmtTime(m.closeAt)}
+                  </td>
                   <td>
                     <Link
                       href={`/thi-thu/${m.code}`}
                       className="btn btn-sm btn-primary"
                     >
-                      Vào thi thử
+                      {m.state === "not-open" ? "Xem thông tin" : "Vào thi thử"}
                     </Link>
                   </td>
                 </tr>

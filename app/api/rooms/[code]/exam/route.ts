@@ -1,10 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getDb, isDbConfigured } from "@/lib/db";
-import { classes, exams, rooms } from "@/lib/db/schema";
+import { classes, exams, rooms, submissions } from "@/lib/db/schema";
 import { hashString, shuffleExamParts } from "@/lib/shuffle";
+import { studentKey } from "@/lib/mock";
+import {
+  attemptDeadline,
+  canStartAttempt,
+  isShortWindow,
+  remainingSeconds,
+  windowRemainingSeconds,
+  windowState,
+} from "@/lib/exam-window";
+import { scoreSubmission } from "@/lib/scoring";
 
 export const dynamic = "force-dynamic";
+
+/** Cho phép nộp trễ tối đa 2 phút sau hạn nộp để chống kẹt mạng. */
+const LATE_GRACE_MS = 2 * 60 * 1000;
 
 function dbError() {
   return NextResponse.json(
@@ -13,15 +26,13 @@ function dbError() {
   );
 }
 
-function isOpen(room: { openAt: Date | null; closeAt: Date | null }, now: Date) {
-  if (room.openAt && now < room.openAt) return "not-open" as const;
-  if (room.closeAt && now > room.closeAt) return "closed" as const;
-  return "open" as const;
-}
-
 /**
  * POST /api/rooms/[code]/exam  { studentName, className }
- * Phát đề đã xáo (nếu phòng bật xáo) cho học sinh.
+ * Đây là lúc học sinh bấm "Bắt đầu": server ghi giờ bắt đầu lượt làm
+ * (submissions.started_at, submitted_at = null = đang làm) và phát đề đã
+ * xáo (nếu phòng bật xáo). Hạn nộp = min(bắt đầu + thời hạn, giờ đóng).
+ * Đang làm dở thì vào lại đúng lượt cũ — tải lại trang không được thêm giờ.
+ * Trước khi bấm Bắt đầu, học sinh xem thông tin qua POST .../info.
  *
  * LƯU Ý BẢO MẬT (thiết kế hiện tại của dự án): parts trả về VẪN chứa trường
  * answer của câu trắc nghiệm / Đúng-Sai / trả lời ngắn, tức đáp án đi kèm đề
@@ -55,12 +66,23 @@ export async function POST(
     return dbError();
   }
 
-  const roomRows = await db
-    .select()
-    .from(rooms)
-    .where(eq(rooms.code, code))
-    .limit(1);
-  const room = roomRows[0];
+  let room;
+  try {
+    const roomRows = await db
+      .select()
+      .from(rooms)
+      .where(eq(rooms.code, code))
+      .limit(1);
+    room = roomRows[0];
+  } catch {
+    return NextResponse.json(
+      {
+        error:
+          "Chưa dùng được phòng thi. Giáo viên cần chạy file chay-trong-neon-thoi-gian-lam-bai.sql trong Neon trước.",
+      },
+      { status: 503 }
+    );
+  }
   if (!room) {
     return NextResponse.json({ error: "Không tìm thấy phòng thi." }, { status: 404 });
   }
@@ -86,29 +108,139 @@ export async function POST(
   const roomClass = classRows[0];
 
   const now = new Date();
-  const state = isOpen(room, now);
-  if (state === "not-open") {
-    return NextResponse.json({ error: "Phòng thi chưa mở." }, { status: 403 });
+  const state = windowState(room.openAt, room.closeAt, now);
+
+  // Các lượt của học sinh này trong phòng (khớp tên không phân biệt hoa/thường).
+  const key = studentKey(studentName, "");
+  const all = await db
+    .select()
+    .from(submissions)
+    .where(eq(submissions.roomId, room.id));
+  const mine = all
+    .filter((s) => studentKey(s.studentName, "") === key)
+    .sort((a, b) => a.attemptNo - b.attemptNo || a.id - b.id);
+  let submittedCount = mine.filter((s) => s.submittedAt).length;
+  let inProgress = mine.find((s) => !s.submittedAt);
+
+  // Lượt làm dở đã quá hạn nộp + 2 phút ân hạn (bỏ dở / mất mạng lâu):
+  // hệ thống tự chốt lượt đó với đáp án đã lưu trên server (thường trống)
+  // để học sinh không bị kẹt mãi ở lượt không nộp được nữa.
+  if (inProgress?.startedAt) {
+    const dl = attemptDeadline(
+      inProgress.startedAt,
+      room.durationMinutes,
+      room.closeAt
+    );
+    if (now.getTime() > dl.getTime() + LATE_GRACE_MS) {
+      const result = scoreSubmission(
+        exam.parts,
+        inProgress.answers ?? {},
+        {},
+        Number(exam.totalPoints) || 10
+      );
+      await db
+        .update(submissions)
+        .set({
+          autoScore: String(result.autoScaled),
+          essayScores: {},
+          totalScore:
+            result.scaledTotal !== null ? String(result.scaledTotal) : null,
+          submittedAt: dl,
+          durationSeconds: Math.max(
+            0,
+            Math.round((dl.getTime() - inProgress.startedAt.getTime()) / 1000)
+          ),
+        })
+        .where(eq(submissions.id, inProgress.id));
+      submittedCount += 1;
+      inProgress = undefined;
+    }
   }
-  if (state === "closed") {
+
+  if (state === "not-open") {
+    return NextResponse.json(
+      { error: "Phòng thi chưa đến giờ mở." },
+      { status: 403 }
+    );
+  }
+  // Đã đóng: không bắt đầu lượt MỚI; lượt đang làm dở vẫn vào lại được để
+  // nộp ngay trong thời gian ân hạn (đồng hồ về 0, tự nộp).
+  if (state === "closed" && !inProgress) {
     return NextResponse.json({ error: "Phòng thi đã đóng." }, { status: 403 });
   }
 
+  let attempt = inProgress;
+  const resumed = Boolean(inProgress);
+  if (!attempt) {
+    if (!canStartAttempt(submittedCount, room.maxAttempts)) {
+      return NextResponse.json(
+        { error: `Bạn đã làm đủ ${room.maxAttempts} lượt cho phòng thi này.` },
+        { status: 403 }
+      );
+    }
+    const inserted = await db
+      .insert(submissions)
+      .values({
+        roomId: room.id,
+        studentName,
+        classId: room.classId,
+        answers: {},
+        essayScores: {},
+        startedAt: now,
+        attemptNo: submittedCount + 1,
+        submittedAt: null,
+      })
+      .returning();
+    attempt = inserted[0];
+  } else if (!attempt.startedAt) {
+    // Dòng đang làm dở thiếu giờ bắt đầu (dữ liệu lạ): ghi giờ bắt đầu là
+    // bây giờ để đồng hồ có mốc server.
+    const updated = await db
+      .update(submissions)
+      .set({ startedAt: now })
+      .where(eq(submissions.id, attempt.id))
+      .returning();
+    attempt = updated[0];
+  }
+
+  const startedAt = attempt.startedAt ?? now;
+  const deadline = attemptDeadline(
+    startedAt,
+    room.durationMinutes,
+    room.closeAt
+  );
+
   // Seed riêng cho từng học sinh: cùng tên + cùng phòng -> cùng đề đã xáo,
-  // để lúc nộp bài server tính lại cùng seed và gỡ xáo chính xác.
-  const seed = hashString(`${room.code}:${studentName}`);
+  // để lúc nộp bài server tính lại cùng seed và gỡ xáo chính xác. Dùng tên
+  // đã lưu ở lượt làm (lần nhập đầu tiên) để vào lại với cách viết hoa/thường
+  // khác vẫn ra đúng đề đã xáo cũ.
+  const seed = hashString(`${room.code}:${attempt.studentName}`);
   const parts =
     room.shuffleQuestions || room.shuffleAnswers
       ? shuffleExamParts(exam.parts, seed, room.shuffleQuestions, room.shuffleAnswers)
       : exam.parts;
 
   return NextResponse.json({
+    submissionId: attempt.id,
+    resumed,
+    attemptNumber: attempt.attemptNo,
+    attemptsUsed: submittedCount,
+    maxAttempts: room.maxAttempts,
+    remainingSeconds: remainingSeconds(deadline, now),
+    deadline: deadline.toISOString(),
+    serverNow: now.toISOString(),
+    openAt: room.openAt,
+    closeAt: room.closeAt,
+    windowRemainingSeconds: windowRemainingSeconds(room.closeAt, now),
+    warningShortWindow:
+      !resumed && isShortWindow(room.closeAt, room.durationMinutes, now),
     room: {
       name: room.name,
       code: room.code,
       durationMinutes: room.durationMinutes,
       openAt: room.openAt,
       closeAt: room.closeAt,
+      maxAttempts: room.maxAttempts,
       className: roomClass?.name ?? className,
     },
     exam: {

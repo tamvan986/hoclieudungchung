@@ -4,18 +4,12 @@ import { getSession } from "@/lib/auth";
 import { getDb, isDbConfigured } from "@/lib/db";
 import { classes, exams, rooms, students, submissions, teachers } from "@/lib/db/schema";
 import GeminiKeyForm from "@/components/GeminiKeyForm";
+import { fmtDateTimeVN, maxAttemptsLabel } from "@/lib/exam-window";
 
 export const dynamic = "force-dynamic";
 
 function fmtTime(d: Date | null): string {
-  if (!d) return "—";
-  return new Date(d).toLocaleString("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return fmtDateTimeVN(d);
 }
 
 interface OpenRoom {
@@ -25,6 +19,7 @@ interface OpenRoom {
   subject: string;
   grade: string;
   durationMinutes: number;
+  maxAttempts: number;
   openAt: Date | null;
   closeAt: Date | null;
 }
@@ -55,6 +50,7 @@ async function getOpenRooms(): Promise<OpenRoom[]> {
         subject: e?.subject ?? "—",
         grade: e?.grade ?? "",
         durationMinutes: r.durationMinutes,
+        maxAttempts: r.maxAttempts,
         openAt: r.openAt,
         closeAt: r.closeAt,
       };
@@ -90,7 +86,8 @@ export default async function HomePage() {
                   <strong>{r.name}</strong>
                   <br />
                   <span className="muted" style={{ fontSize: "0.85rem" }}>
-                    Mã: {r.code} — {r.durationMinutes} phút
+                    Mã: {r.code} — thời hạn {r.durationMinutes} phút · tối đa{" "}
+                    {maxAttemptsLabel(r.maxAttempts)}
                   </span>
                 </td>
                 <td>
@@ -98,9 +95,9 @@ export default async function HomePage() {
                   {r.grade ? ` — Khối ${r.grade}` : ""}
                 </td>
                 <td>
-                  Mở: {fmtTime(r.openAt)}
+                  Mở từ: {fmtTime(r.openAt)}
                   <br />
-                  Đóng: {fmtTime(r.closeAt)}
+                  Đóng lúc: {fmtTime(r.closeAt)}
                 </td>
                 <td>
                   <Link href={`/thi/${r.code}`} className="btn btn-sm btn-primary">
@@ -180,7 +177,10 @@ export default async function HomePage() {
         classCount: myClasses.length,
         studentCount: allStudents.filter((s) => classIds.has(s.classId)).length,
         examCount: myExams.length,
-        submissionCount: allSubs.filter((s) => myRoomIds.has(s.roomId)).length,
+        // Chỉ đếm bài đã nộp, không đếm lượt đang làm dở.
+        submissionCount: allSubs.filter(
+          (s) => myRoomIds.has(s.roomId) && s.submittedAt
+        ).length,
       };
     } catch (e) {
       dbError =

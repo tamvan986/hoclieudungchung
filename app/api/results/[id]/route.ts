@@ -78,6 +78,12 @@ export async function GET(
     );
   }
   const { sub, room, exam, className } = loaded;
+  if (!sub.submittedAt) {
+    return NextResponse.json(
+      { error: "Học sinh đang làm bài, chưa nộp nên chưa có kết quả." },
+      { status: 409 }
+    );
+  }
   const totalPoints = Number(exam.totalPoints) || 10;
   const score = scoreSubmission(exam.parts, sub.answers, sub.essayScores, totalPoints);
 
@@ -94,6 +100,9 @@ export async function GET(
       essayScores: sub.essayScores,
       autoScore: score.autoScaled,
       totalScore: score.scaledTotal,
+      attemptNo: sub.attemptNo,
+      startedAt: sub.startedAt,
+      durationSeconds: sub.durationSeconds,
       submittedAt: sub.submittedAt,
     },
     exam: {
@@ -149,6 +158,12 @@ export async function PATCH(
     );
   }
   const { db, sub, exam } = loaded;
+  if (!sub.submittedAt) {
+    return NextResponse.json(
+      { error: "Học sinh đang làm bài, chưa nộp nên chưa chấm được." },
+      { status: 409 }
+    );
+  }
 
   // Kiểm tra điểm từng câu: số, >= 0, không vượt điểm tối đa của câu.
   const maxById = new Map(exam.parts.essay.map((q) => [q.id, q.points || 0]));

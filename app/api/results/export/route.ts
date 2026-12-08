@@ -71,13 +71,17 @@ export async function GET(req: NextRequest) {
     .where(eq(classes.teacherId, session.id));
   const classMap = new Map(myClasses.map((c) => [c.id, c.name]));
 
-  const rows =
+  const allRows =
     roomIds.length === 0
       ? []
       : await db
           .select()
           .from(submissions)
           .where(inArray(submissions.roomId, roomIds));
+  // Chỉ xuất bài ĐÃ NỘP; lượt đang làm dở (submittedAt null) bỏ qua.
+  const rows = allRows.filter(
+    (s): s is typeof s & { submittedAt: Date } => s.submittedAt !== null
+  );
 
   rows.sort(
     (a, b) =>
@@ -99,8 +103,10 @@ export async function GET(req: NextRequest) {
       autoScore: score.autoScaled,
       essayScore,
       totalScore: score.scaledTotal,
+      attemptNo: s.attemptNo,
+      durationSeconds: s.durationSeconds,
       submittedAt: new Date(s.submittedAt).toLocaleString("vi-VN", {
-        timeZone: "Asia/Ho_Chi_Minh",
+        timeZone: "Asia/Saigon",
       }),
     };
   });

@@ -2,12 +2,12 @@ import { eq } from "drizzle-orm";
 import { getDb, isDbConfigured } from "@/lib/db";
 import { classes, exams, rooms } from "@/lib/db/schema";
 import StudentExam from "@/components/StudentExam";
+import { fmtDateTimeVN, maxAttemptsLabel, windowState } from "@/lib/exam-window";
 
 export const dynamic = "force-dynamic";
 
 function fmtDate(d: Date | null): string {
-  if (!d) return "—";
-  return new Date(d).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+  return fmtDateTimeVN(d);
 }
 
 /** Trang vào phòng thi: /thi/[code] */
@@ -84,34 +84,7 @@ export default async function ThiPage({
     .limit(1);
   const roomClass = classRows[0];
 
-  const now = new Date();
-  if (room.openAt && now < room.openAt) {
-    return (
-      <div className="card">
-        <h1>{room.name}</h1>
-        <p className="alert alert-warn">Phòng thi chưa mở.</p>
-        <p>
-          Phòng thi mở lúc: <strong>{fmtDate(room.openAt)}</strong>
-        </p>
-        <p>
-          Đóng lúc: <strong>{fmtDate(room.closeAt)}</strong>
-        </p>
-        <p className="muted">Hãy quay lại đúng giờ mở phòng.</p>
-      </div>
-    );
-  }
-  if (room.closeAt && now > room.closeAt) {
-    return (
-      <div className="card">
-        <h1>{room.name}</h1>
-        <p className="alert alert-error">Phòng thi đã đóng.</p>
-        <p>
-          Phòng thi đã đóng lúc: <strong>{fmtDate(room.closeAt)}</strong>
-        </p>
-        <p className="muted">Bài làm đã nộp sẽ được giáo viên chấm và công bố.</p>
-      </div>
-    );
-  }
+  const state = windowState(room.openAt, room.closeAt, new Date());
 
   return (
     <div>
@@ -121,9 +94,23 @@ export default async function ThiPage({
           Đề: <strong>{exam.title}</strong> — {exam.subject} lớp {exam.grade}
         </p>
         <p className="muted">
-          Thời gian làm bài: {room.durationMinutes} phút
-          {room.closeAt ? ` · Đóng lúc ${fmtDate(room.closeAt)}` : ""}
+          Thời hạn làm bài: {room.durationMinutes} phút · Số lần làm tối đa:{" "}
+          {maxAttemptsLabel(room.maxAttempts)} · Mở từ: {fmtDate(room.openAt)}{" "}
+          · Đóng lúc: {fmtDate(room.closeAt)}
         </p>
+        {state === "not-open" && (
+          <p className="alert alert-warn">
+            Chưa đến giờ mở. Phòng thi mở lúc{" "}
+            <strong>{fmtDate(room.openAt)}</strong>. Em nhập họ tên để xem
+            thông tin lượt làm, đến giờ mở mới bắt đầu được.
+          </p>
+        )}
+        {state === "closed" && (
+          <p className="alert alert-error">
+            Phòng thi đã đóng lúc <strong>{fmtDate(room.closeAt)}</strong>.
+            Không thể bắt đầu lượt mới; lượt đang làm dở sẽ tự nộp.
+          </p>
+        )}
       </div>
       <StudentExam code={code} defaultClassName={roomClass?.name ?? ""} />
     </div>

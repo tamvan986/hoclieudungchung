@@ -8,6 +8,12 @@ import {
   type ExamParts,
   type StudentAnswers,
 } from "@/lib/exam-types";
+import {
+  fmtDateTimeVN,
+  fmtDurationSeconds,
+  type AttemptInfo,
+} from "@/lib/exam-window";
+import ExamAttemptConfirm from "@/components/ExamAttemptConfirm";
 
 interface RoomInfo {
   name: string;
@@ -15,10 +21,21 @@ interface RoomInfo {
   durationMinutes: number;
   openAt: string | null;
   closeAt: string | null;
+  maxAttempts: number;
   className: string;
 }
 
 interface ExamPayload {
+  submissionId: number;
+  resumed: boolean;
+  attemptNumber: number;
+  attemptsUsed: number;
+  maxAttempts: number;
+  remainingSeconds: number;
+  deadline: string;
+  serverNow: string;
+  closeAt: string | null;
+  warningShortWindow: boolean;
   room: RoomInfo;
   exam: {
     title: string;
@@ -34,10 +51,14 @@ interface SubmitResult {
   autoScore: number;
   totalScore: number | null;
   essayPending: boolean;
+  attemptNumber: number;
+  attemptsUsed: number;
+  maxAttempts: number;
+  durationSeconds: number | null;
   submittedAt: string;
 }
 
-type Step = "info" | "exam" | "done";
+type Step = "info" | "confirm" | "exam" | "done";
 
 type FlatQ =
   | { part: "mcq"; id: string; num: number }
@@ -47,8 +68,8 @@ type FlatQ =
 
 const LETTERS = ["A", "B", "C", "D"];
 
-function storageKey(code: string, name: string): string {
-  return `pts-answers-${code}-${name.trim()}`;
+function storageKey(code: string, name: string, attemptNumber: number): string {
+  return `pts-answers-${code}-${name.trim().toLowerCase()}-luot-${attemptNumber}`;
 }
 
 function fmtClock(totalSeconds: number): string {
@@ -66,6 +87,7 @@ export default function StudentExam({
   defaultClassName?: string;
 }) {
   const [step, setStep] = useState<Step>("info");
+  const [info, setInfo] = useState<AttemptInfo | null>(null);
   const [studentName, setStudentName] = useState("");
   const [className, setClassName] = useState(defaultClassName);
   const [data, setData] = useState<ExamPayload | null>(null);
@@ -79,6 +101,7 @@ export default function StudentExam({
 
   const deadlineRef = useRef(0);
   const submittedRef = useRef(false);
+  const autoSubmitFailedRef = useRef(false);
   const submitRef = useRef<() => void>(() => {});
 
   const parts: ExamParts | null = data?.exam.parts ?? null;
@@ -104,11 +127,28 @@ export default function StudentExam({
 
   const answeredCount = flat.filter((q) => isAnswered(q, answers)).length;
 
-  // Tự lưu đáp án vào localStorage mỗi khi thay đổi.
+  // Nhớ họ tên/lớp trong phiên để tải lại trang khỏi nhập lại.
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(`room-student-${code}`);
+      if (raw) {
+        const saved = JSON.parse(raw) as { studentName?: string; className?: string };
+        if (saved.studentName) setStudentName(saved.studentName);
+        if (saved.className) setClassName(saved.className);
+      }
+    } catch {
+      // Bỏ qua.
+    }
+  }, [code]);
+
+  // Tự lưu đáp án vào localStorage mỗi khi thay đổi (theo từng lượt làm).
   useEffect(() => {
     if (step !== "exam" || !data) return;
     try {
-      localStorage.setItem(storageKey(code, studentName), JSON.stringify(answers));
+      localStorage.setItem(
+        storageKey(code, studentName, data.attemptNumber),
+        JSON.stringify(answers)
+      );
     } catch {
       // Bộ nhớ trình duyệt đầy / bị chặn: bỏ qua, bài vẫn nằm trong state.
     }
@@ -123,13 +163,56 @@ export default function StudentExam({
         Math.ceil((deadlineRef.current - Date.now()) / 1000)
       );
       setRemaining(left);
-      if (left <= 0) submitRef.current();
+      if (left <= 0 && !autoSubmitFailedRef.current) submitRef.current();
     };
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
   }, [step, data]);
 
+  /** Bước 1: xem thông tin lượt làm — chưa tính giờ. */
+  async function fetchInfo() {
+    const name = studentName.trim();
+    if (!name) {
+      setError("Vui lòng nhập họ tên.");
+      return;
+    }
+    setError("");
+    setLoading(true);
+    try {
+      sessionStorage.setItem(
+        `room-student-${code}`,
+        JSON.stringify({ studentName: name, className: className.trim() })
+      );
+    } catch {
+      // Bỏ qua.
+    }
+    try {
+      const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/info`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ studentName: name }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(
+          (json as { error?: string }).error ??
+            "Không lấy được thông tin phòng thi. Hãy thử lại."
+        );
+        return;
+      }
+      const inf = (json as { info: AttemptInfo & { className?: string } }).info;
+      if (!className.trim() && inf.className) setClassName(inf.className);
+      setInfo(inf);
+      setStep("confirm");
+    } catch {
+      setError("Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  /** Bước 2: bấm Bắt đầu — server ghi giờ bắt đầu, đồng hồ chạy từ đây. */
   async function startExam() {
     const name = studentName.trim();
     if (!name) {
@@ -154,18 +237,26 @@ export default function StudentExam({
       }
       const payload = json as ExamPayload;
       setData(payload);
-      // Khôi phục đáp án đã lưu dở (cùng mã phòng + cùng tên).
+      // Khôi phục đáp án đã lưu dở của đúng lượt này (cùng mã phòng + tên +
+      // số lượt); lượt mới thì bắt đầu trống.
       let restored: StudentAnswers = {};
       try {
-        const raw = localStorage.getItem(storageKey(code, name));
+        const raw = localStorage.getItem(
+          storageKey(code, name, payload.attemptNumber)
+        );
         if (raw) restored = JSON.parse(raw) as StudentAnswers;
       } catch {
         restored = {};
       }
       setAnswers(restored);
+      submittedRef.current = false;
+      autoSubmitFailedRef.current = false;
+      // Mốc hạn nộp theo đồng hồ server: min(bắt đầu + thời hạn, giờ đóng).
       deadlineRef.current =
-        Date.now() + payload.room.durationMinutes * 60 * 1000;
-      setRemaining(payload.room.durationMinutes * 60);
+        Date.now() +
+        (new Date(payload.deadline).getTime() -
+          new Date(payload.serverNow).getTime());
+      setRemaining(payload.remainingSeconds);
       setCurrent(0);
       setStep("exam");
     } catch {
@@ -201,13 +292,16 @@ export default function StudentExam({
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         submittedRef.current = false;
+        if (auto) autoSubmitFailedRef.current = true;
         setError(
           (json as { error?: string }).error ?? "Nộp bài thất bại. Hãy thử lại."
         );
         return;
       }
       try {
-        localStorage.removeItem(storageKey(code, studentName));
+        localStorage.removeItem(
+          storageKey(code, studentName, data.attemptNumber)
+        );
       } catch {
         // Bỏ qua.
       }
@@ -215,6 +309,7 @@ export default function StudentExam({
       setStep("done");
     } catch {
       submittedRef.current = false;
+      if (auto) autoSubmitFailedRef.current = true;
       setError("Không kết nối được máy chủ. Bài làm vẫn còn, hãy nộp lại.");
     } finally {
       setSubmitting(false);
@@ -240,6 +335,14 @@ export default function StudentExam({
         </p>
         <p>
           Đề: <strong>{data.exam.title}</strong>
+          <br />
+          Lượt làm thứ <strong>{result.attemptNumber}</strong>
+          {result.maxAttempts > 0
+            ? ` / tối đa ${result.maxAttempts} lượt`
+            : " (không giới hạn lượt)"}
+          {result.durationSeconds !== null
+            ? ` · Thời gian làm: ${fmtDurationSeconds(result.durationSeconds)}`
+            : ""}
         </p>
         <div className="stat-grid">
           <div className="stat-card">
@@ -274,11 +377,33 @@ export default function StudentExam({
         <p className="muted">
           Thời gian nộp:{" "}
           {new Date(result.submittedAt).toLocaleString("vi-VN", {
-            timeZone: "Asia/Ho_Chi_Minh",
+            timeZone: "Asia/Saigon",
           })}
         </p>
-        <p className="muted">Bài đã nộp không thể làm lại.</p>
+        <p className="muted">
+          {result.maxAttempts === 0 || result.attemptsUsed < result.maxAttempts
+            ? "Em còn lượt làm nữa trong khung giờ mở (vào lại phòng thi để làm lượt tiếp theo)."
+            : "Em đã dùng hết số lượt làm cho phòng thi này."}
+        </p>
       </div>
+    );
+  }
+
+  // ---------- Xác nhận thông tin lượt làm (chưa tính giờ) ----------
+  if (step === "confirm" && info) {
+    return (
+      <ExamAttemptConfirm
+        info={info}
+        studentName={studentName.trim()}
+        className={className.trim()}
+        starting={loading}
+        error={error}
+        onStart={() => void startExam()}
+        onBack={() => {
+          setError("");
+          setStep("info");
+        }}
+      />
     );
   }
 
@@ -288,8 +413,8 @@ export default function StudentExam({
       <div className="card">
         <h2>Vào phòng thi</h2>
         <p className="muted">
-          Nhập họ tên và lớp rồi bấm “Bắt đầu làm bài”. Đồng hồ sẽ chạy ngay khi
-          đề hiện ra.
+          Nhập họ tên và lớp để xem thời hạn làm bài, khung giờ mở/đóng và số
+          lần làm. Đồng hồ chỉ chạy khi em bấm “Bắt đầu làm bài”.
         </p>
         {error && <p className="alert alert-error">{error}</p>}
         <label className="label" htmlFor="studentName">
@@ -316,10 +441,10 @@ export default function StudentExam({
         <div style={{ marginTop: "1rem" }}>
           <button
             className="btn btn-primary"
-            onClick={() => void startExam()}
+            onClick={() => void fetchInfo()}
             disabled={loading}
           >
-            {loading ? "Đang lấy đề…" : "Bắt đầu làm bài"}
+            {loading ? "Đang kiểm tra…" : "Xem thông tin lượt làm"}
           </button>
         </div>
       </div>
@@ -355,7 +480,11 @@ export default function StudentExam({
             <strong>{data.exam.title}</strong>
             <div className="muted">
               {studentName.trim()} — Lớp {className.trim() || data.room.className}{" "}
-              · Đã trả lời {answeredCount}/{flat.length} câu
+              · Đã trả lời {answeredCount}/{flat.length} câu · Lượt{" "}
+              {data.attemptNumber}
+              {data.maxAttempts > 0 ? `/${data.maxAttempts}` : ""}
+              {data.resumed ? " · Đang làm tiếp lượt cũ" : ""}
+              {data.closeAt ? ` · Đóng lúc ${fmtDateTimeVN(data.closeAt)}` : ""}
             </div>
           </div>
           <div className={`timer ${remaining > 300 ? "ok" : ""}`}>
@@ -380,6 +509,12 @@ export default function StudentExam({
       </div>
 
       {error && <p className="alert alert-error">{error}</p>}
+      {data.warningShortWindow && (
+        <p className="alert alert-warn">
+          Phòng thi đóng lúc {fmtDateTimeVN(data.closeAt)} — bài sẽ tự nộp lúc
+          đó, sớm hơn thời hạn {data.room.durationMinutes} phút.
+        </p>
+      )}
 
       {/* Phần I — Trắc nghiệm */}
       {parts.mcq.length > 0 && (
