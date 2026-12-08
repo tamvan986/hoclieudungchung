@@ -12,6 +12,7 @@ const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 // Model dự phòng khi model chính quá tải (503) hoặc hết quota tạm thời (429).
 const FALLBACK_MODELS = [
   "gemini-3.5-flash",
+  "gemini-3.5-flash-lite",
   "gemini-3.6-flash",
   "gemini-3.7-flash",
 ].filter((m) => m !== GEMINI_MODEL);
@@ -67,11 +68,15 @@ export async function callGemini({
 
   // Thử model chính, quá tải (503) hoặc hết quota tạm thời (429) thì
   // chờ ngắn rồi chuyển sang model dự phòng, thay vì báo lỗi ngay.
-  const models = [GEMINI_MODEL, ...FALLBACK_MODELS];
+  const baseModels = [GEMINI_MODEL, ...FALLBACK_MODELS];
+  // Hai vòng thử: vòng 1 qua các model, chờ 15 giây rồi vòng 2,
+  // vì quá tải 503 thường hết sau vài chục giây.
+  const models = [...baseModels, ...baseModels];
   let res: Response | null = null;
   let lastStatus = 0;
   for (let i = 0; i < models.length; i++) {
-    if (i > 0) await sleep(4000);
+    if (i === baseModels.length) await sleep(15000);
+    else if (i > 0) await sleep(4000);
     try {
       res = await fetch(geminiUrl(models[i]), {
         method: "POST",
