@@ -13,7 +13,11 @@ interface ExamItem {
   durationMinutes: number;
   totalPoints: number;
   status: string;
+  shared?: boolean;
+  isMine?: boolean;
+  ownerName?: string;
   questionCount: number;
+  partCounts?: { mcq: number; tf: number; short: number; essay: number };
   parts: ExamParts;
   createdAt: string;
   updatedAt: string;
@@ -29,6 +33,7 @@ export default function ExamsManager() {
   const [grade, setGrade] = useState("");
   const [status, setStatus] = useState("");
   const [viewing, setViewing] = useState<ExamItem | null>(null);
+  const [tab, setTab] = useState<"mine" | "shared">("mine");
   const [busyId, setBusyId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
@@ -36,6 +41,7 @@ export default function ExamsManager() {
     setError("");
     try {
       const sp = new URLSearchParams();
+      if (tab === "shared") sp.set("scope", "shared");
       if (q.trim()) sp.set("q", q.trim());
       if (subject) sp.set("subject", subject);
       if (grade) sp.set("grade", grade);
@@ -52,7 +58,7 @@ export default function ExamsManager() {
     } finally {
       setLoading(false);
     }
-  }, [q, subject, grade, status]);
+  }, [q, subject, grade, status, tab]);
 
   useEffect(() => {
     const t = setTimeout(load, 250);
@@ -99,6 +105,30 @@ export default function ExamsManager() {
     );
   }
 
+  async function toggleShared(e: ExamItem) {
+    const next = !e.shared;
+    await callApi(
+      e.id,
+      () =>
+        fetch(`/api/exams/${e.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ shared: next }),
+        }),
+      next
+        ? `Đã chia sẻ đề "${e.title}" cho giáo viên. Đồng nghiệp xem và sao chép được.`
+        : `Đã ngừng chia sẻ đề "${e.title}".`
+    );
+  }
+
+  async function copySharedExam(e: ExamItem) {
+    await callApi(
+      e.id,
+      () => fetch(`/api/exams/${e.id}/duplicate`, { method: "POST" }),
+      `Đã sao chép đề "${e.title}" về kho của thầy (bản sao, sửa tự do).`
+    );
+  }
+
   async function togglePublish(e: ExamItem) {
     const next = e.status === "published" ? "draft" : "published";
     await callApi(
@@ -134,6 +164,26 @@ export default function ExamsManager() {
       </div>
       {error && <div className="alert alert-error">{error}</div>}
       {notice && <div className="alert alert-ok">{notice}</div>}
+      <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
+        <button
+          className={`btn ${tab === "mine" ? "btn-primary" : ""}`}
+          onClick={() => setTab("mine")}
+        >
+          Đề của tôi
+        </button>
+        <button
+          className={`btn ${tab === "shared" ? "btn-primary" : ""}`}
+          onClick={() => setTab("shared")}
+        >
+          Đề dùng chung
+        </button>
+      </div>
+      {tab === "shared" && (
+        <p className="muted">
+          Đề đồng nghiệp đã chia sẻ. Thầy xem, xuất Word hoặc sao chép về kho
+          của mình để sửa và dùng; đề gốc của đồng nghiệp không sửa/xóa được.
+        </p>
+      )}
 
       <div className="card">
         <div className="form-row">
@@ -171,9 +221,13 @@ export default function ExamsManager() {
         <p className="muted">Đang tải...</p>
       ) : exams.length === 0 ? (
         <div className="card" style={{ textAlign: "center", padding: "2rem" }}>
-          <p style={{ fontSize: "1.1rem" }}>Chưa có đề thi nào</p>
+          <p style={{ fontSize: "1.1rem" }}>
+            {tab === "shared" ? "Chưa có đề dùng chung nào" : "Chưa có đề thi nào"}
+          </p>
           <p className="muted">
-            Hãy tạo đề thi đầu tiên bằng AI hoặc soạn thủ công.
+            {tab === "shared"
+              ? "Khi đồng nghiệp bấm “Chia sẻ cho giáo viên” ở đề của họ, đề sẽ hiện ở đây."
+              : "Hãy tạo đề thi đầu tiên bằng AI hoặc soạn thủ công."}
           </p>
           <Link href="/admin/exams/create" className="btn btn-primary">
             Tạo đề thi mới
@@ -189,7 +243,7 @@ export default function ExamsManager() {
                 <th>Khối</th>
                 <th>Thời gian</th>
                 <th>Số câu</th>
-                <th>Trạng thái</th>
+                {tab === "shared" ? <th>Giáo viên chia sẻ</th> : <th>Trạng thái</th>}
                 <th></th>
               </tr>
             </thead>
@@ -201,14 +255,25 @@ export default function ExamsManager() {
                     <br />
                     <span className="muted" style={{ fontSize: "0.85rem" }}>
                       Thang {e.totalPoints} điểm
+                      {e.partCounts
+                        ? ` · TN ${e.partCounts.mcq} · Đ/S ${e.partCounts.tf} · Ngắn ${e.partCounts.short} · Tự luận ${e.partCounts.essay}`
+                        : ""}
                     </span>
+                    {tab === "mine" && e.shared && (
+                      <>
+                        {" "}
+                        <span className="badge badge-green">Đã chia sẻ</span>
+                      </>
+                    )}
                   </td>
                   <td>{e.subject}</td>
                   <td>{e.grade}</td>
                   <td>{e.durationMinutes} phút</td>
                   <td>{e.questionCount}</td>
                   <td>
-                    {e.status === "published" ? (
+                    {tab === "shared" ? (
+                      (e.ownerName ?? "Giáo viên")
+                    ) : e.status === "published" ? (
                       <span className="badge badge-green">Đã xuất bản</span>
                     ) : (
                       <span className="badge badge-gray">Bản nháp</span>
@@ -218,6 +283,21 @@ export default function ExamsManager() {
                     <button className="btn btn-sm" onClick={() => setViewing(e)}>
                       Xem
                     </button>{" "}
+                    {tab === "shared" ? (
+                      <>
+                        <button
+                          className="btn btn-sm btn-primary"
+                          disabled={busyId === e.id}
+                          onClick={() => copySharedExam(e)}
+                        >
+                          Sao chép về kho của tôi
+                        </button>{" "}
+                        <a className="btn btn-sm" href={`/api/exams/${e.id}/export-word`}>
+                          Xuất Word
+                        </a>
+                      </>
+                    ) : (
+                      <>
                     <Link href={`/admin/exams/${e.id}/edit`} className="btn btn-sm">
                       Sửa
                     </Link>{" "}
@@ -246,12 +326,21 @@ export default function ExamsManager() {
                       {e.status === "published" ? "Hủy xuất bản" : "Xuất bản"}
                     </button>{" "}
                     <button
+                      className="btn btn-sm"
+                      disabled={busyId === e.id}
+                      onClick={() => toggleShared(e)}
+                    >
+                      {e.shared ? "Ngừng chia sẻ" : "Chia sẻ cho giáo viên"}
+                    </button>{" "}
+                    <button
                       className="btn btn-sm btn-danger"
                       disabled={busyId === e.id}
                       onClick={() => deleteExam(e)}
                     >
                       Xóa
                     </button>
+                      </>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -289,6 +378,9 @@ export default function ExamsManager() {
             <p className="muted">
               Môn {viewing.subject} — Khối {viewing.grade} — {viewing.durationMinutes} phút —
               Thang {viewing.totalPoints} điểm — {viewing.questionCount} câu
+              {viewing.isMine === false && viewing.ownerName
+                ? ` — Đề của ${viewing.ownerName} (chỉ xem)`
+                : ""}
             </p>
             {viewing.parts.mcq.length > 0 && (
               <section>

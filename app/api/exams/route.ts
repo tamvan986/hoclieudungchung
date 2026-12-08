@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { desc, eq } from "drizzle-orm";
-import { exams } from "@/lib/db/schema";
+import { and, desc, eq, ne } from "drizzle-orm";
+import { exams, teachers } from "@/lib/db/schema";
 import {
   emptyParts,
   rawTotalPoints,
@@ -45,12 +45,25 @@ export async function GET(req: Request) {
   const subject = sp.get("subject") ?? "";
   const grade = sp.get("grade") ?? "";
   const status = sp.get("status") ?? "";
+  // ?scope=shared -> "Đề dùng chung": đề đồng nghiệp đã chia sẻ (không gồm đề của mình).
+  const scope = sp.get("scope");
   try {
-    const rows = await db
-      .select()
-      .from(exams)
-      .where(eq(exams.teacherId, session.id))
-      .orderBy(desc(exams.updatedAt));
+    const rows =
+      scope === "shared"
+        ? await db
+            .select()
+            .from(exams)
+            .where(and(eq(exams.shared, true), ne(exams.teacherId, session.id)))
+            .orderBy(desc(exams.updatedAt))
+        : await db
+            .select()
+            .from(exams)
+            .where(eq(exams.teacherId, session.id))
+            .orderBy(desc(exams.updatedAt));
+    const teacherRows = await db
+      .select({ id: teachers.id, name: teachers.name })
+      .from(teachers);
+    const nameById = new Map(teacherRows.map((t) => [t.id, t.name]));
     const filtered = rows.filter((e) => {
       if (q && !e.title.toLowerCase().includes(q)) return false;
       if (subject && e.subject !== subject) return false;
@@ -69,7 +82,16 @@ export async function GET(req: Request) {
           durationMinutes: e.durationMinutes,
           totalPoints: Number(e.totalPoints),
           status: e.status,
+          shared: e.shared,
+          isMine: e.teacherId === session.id,
+          ownerName: nameById.get(e.teacherId) ?? "Giáo viên",
           questionCount: countQuestions(parts),
+          partCounts: {
+            mcq: parts.mcq.length,
+            tf: parts.tf.length,
+            short: parts.short.length,
+            essay: parts.essay.length,
+          },
           rawTotalPoints: rawTotalPoints(parts),
           parts,
           createdAt: e.createdAt,
@@ -123,6 +145,7 @@ export async function POST(req: Request) {
             ? String(totalPoints)
             : "10",
         status,
+        shared: body?.shared === true,
         parts,
       })
       .returning();
@@ -137,6 +160,8 @@ export async function POST(req: Request) {
           durationMinutes: e.durationMinutes,
           totalPoints: Number(e.totalPoints),
           status: e.status,
+          shared: e.shared,
+          isMine: true,
           questionCount: countQuestions(parts),
           parts,
           createdAt: e.createdAt,

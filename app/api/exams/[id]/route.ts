@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
-import { exams } from "@/lib/db/schema";
+import { exams, teachers } from "@/lib/db/schema";
+import { canViewExam } from "@/lib/sharing";
 import type { Db } from "@/lib/db";
 import { emptyParts, type ExamParts } from "@/lib/exam-types";
 import {
@@ -31,7 +32,10 @@ function normalizeParts(input: unknown): ExamParts {
   };
 }
 
-function toJson(e: typeof exams.$inferSelect) {
+function toJson(
+  e: typeof exams.$inferSelect,
+  extra: { isMine?: boolean; ownerName?: string } = {}
+) {
   const parts = (e.parts ?? emptyParts()) as ExamParts;
   return {
     id: e.id,
@@ -41,6 +45,9 @@ function toJson(e: typeof exams.$inferSelect) {
     durationMinutes: e.durationMinutes,
     totalPoints: Number(e.totalPoints),
     status: e.status,
+    shared: e.shared,
+    isMine: extra.isMine ?? true,
+    ownerName: extra.ownerName ?? "Giáo viên",
     questionCount:
       parts.mcq.length + parts.tf.length + parts.short.length + parts.essay.length,
     parts,
@@ -55,7 +62,7 @@ function parseId(params: Ctx["params"]) {
   return params.then((p) => Number(p.id));
 }
 
-/** GET — chi tiết 1 đề (chỉ đề của mình). */
+/** GET — chi tiết 1 đề: đề của mình, hoặc đề đồng nghiệp đã chia sẻ (chỉ xem). */
 export async function GET(_req: Request, { params }: Ctx) {
   const session = await requireTeacher();
   if (isErrorResponse(session)) return session;
@@ -64,9 +71,21 @@ export async function GET(_req: Request, { params }: Ctx) {
   const id = await parseId(params);
   if (!Number.isInteger(id)) return errorResponse("Mã đề không hợp lệ.", 400);
   try {
-    const e = await ownExam(db, session.id, id);
-    if (!e) return errorResponse("Không tìm thấy đề thi hoặc không phải đề của bạn.", 404);
-    return NextResponse.json({ exam: toJson(e) });
+    const rows = await db.select().from(exams).where(eq(exams.id, id)).limit(1);
+    const e = rows[0];
+    if (!e || !canViewExam(e, session.id))
+      return errorResponse("Không tìm thấy đề thi hoặc đề chưa được chia sẻ.", 404);
+    const ownerRows = await db
+      .select({ name: teachers.name })
+      .from(teachers)
+      .where(eq(teachers.id, e.teacherId))
+      .limit(1);
+    return NextResponse.json({
+      exam: toJson(e, {
+        isMine: e.teacherId === session.id,
+        ownerName: ownerRows[0]?.name ?? "Giáo viên",
+      }),
+    });
   } catch (err) {
     return errorResponse(
       err instanceof Error ? err.message : "Không tải được đề thi.",
@@ -107,6 +126,9 @@ export async function PATCH(req: Request, { params }: Ctx) {
     }
     if (body?.status === "draft" || body?.status === "published") {
       patch.status = body.status;
+    }
+    if (typeof body?.shared === "boolean") {
+      patch.shared = body.shared;
     }
     if (body?.parts !== undefined) {
       patch.parts = normalizeParts(body.parts);

@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS "exams" (
 	"duration_minutes" integer DEFAULT 45 NOT NULL,
 	"total_points" numeric(5, 2) DEFAULT '10' NOT NULL,
 	"status" varchar(16) DEFAULT 'draft' NOT NULL,
+	"shared" boolean DEFAULT false NOT NULL,
 	"parts" jsonb DEFAULT '{"mcq":[],"tf":[],"short":[],"essay":[]}'::jsonb NOT NULL,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL
@@ -166,3 +167,10 @@ CREATE INDEX IF NOT EXISTS "materials_visibility_idx" ON "materials" ("visibilit
 
 CREATE INDEX IF NOT EXISTS "mock_attempts_exam_idx" ON "mock_attempts" ("mock_exam_id");
 
+
+-- Chia sẻ giáo viên (12/2026): đề dùng chung + học liệu mức 'shared'.
+-- visibility là varchar không có check constraint nên 'shared' dùng được ngay;
+-- chỉ cần thêm cột shared cho exams. Chạy lại vẫn an toàn.
+ALTER TABLE "exams" ADD COLUMN IF NOT EXISTS "shared" boolean DEFAULT false NOT NULL;
+
+CREATE INDEX IF NOT EXISTS "exams_shared_idx" ON "exams" ("shared");

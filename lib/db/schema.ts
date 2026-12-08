@@ -54,6 +54,8 @@ export const exams = pgTable("exams", {
     .notNull()
     .default("10"),
   status: varchar("status", { length: 16 }).notNull().default("draft"),
+  /** true = chia sẻ cho giáo viên khác xem / xuất Word / sao chép về kho của họ. */
+  shared: boolean("shared").notNull().default(false),
   parts: jsonb("parts").$type<ExamParts>().notNull().default({
     mcq: [],
     tf: [],
@@ -112,7 +114,8 @@ export const materials = pgTable("materials", {
   fileType: varchar("file_type", { length: 128 }).notNull().default(""),
   fileSize: integer("file_size").notNull().default(0),
   blobUrl: text("blob_url").notNull(),
-  /** 'public' = học sinh xem/tải không cần đăng nhập; 'private' = chỉ giáo viên. */
+  /** 'public' = học sinh xem/tải không cần đăng nhập; 'shared' = giáo viên
+   *  đã đăng nhập xem/tải; 'private' = chỉ chủ sở hữu. */
   visibility: varchar("visibility", { length: 16 }).notNull().default("public"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),

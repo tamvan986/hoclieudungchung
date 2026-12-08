@@ -1,8 +1,9 @@
 // Kho học liệu của giáo viên: GET danh sách của mình, POST tạo bản ghi
 // sau khi file đã tải lên Vercel Blob qua /api/materials/upload.
 import { NextResponse } from "next/server";
-import { desc, eq } from "drizzle-orm";
-import { materials } from "@/lib/db/schema";
+import { desc, eq, inArray } from "drizzle-orm";
+import { materials, teachers } from "@/lib/db/schema";
+import { normalizeVisibility } from "@/lib/sharing";
 import {
   errorResponse,
   isErrorResponse,
@@ -16,18 +17,38 @@ function materialJson(m: typeof materials.$inferSelect) {
   return { ...m };
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   const session = await requireTeacher();
   if (isErrorResponse(session)) return session;
   const db = requireDb();
   if (isErrorResponse(db)) return db;
+  // ?scope=shared -> "Học liệu dùng chung": học liệu chia sẻ + công khai
+  // của mọi giáo viên. Mặc định: học liệu của mình.
+  const scope = new URL(req.url).searchParams.get("scope");
   try {
-    const rows = await db
-      .select()
-      .from(materials)
-      .where(eq(materials.teacherId, session.id))
-      .orderBy(desc(materials.createdAt));
-    return NextResponse.json({ materials: rows.map(materialJson) });
+    const rows =
+      scope === "shared"
+        ? await db
+            .select()
+            .from(materials)
+            .where(inArray(materials.visibility, ["shared", "public"]))
+            .orderBy(desc(materials.createdAt))
+        : await db
+            .select()
+            .from(materials)
+            .where(eq(materials.teacherId, session.id))
+            .orderBy(desc(materials.createdAt));
+    const teacherRows = await db
+      .select({ id: teachers.id, name: teachers.name })
+      .from(teachers);
+    const nameById = new Map(teacherRows.map((t) => [t.id, t.name]));
+    return NextResponse.json({
+      materials: rows.map((m) => ({
+        ...materialJson(m),
+        ownerName: nameById.get(m.teacherId) ?? "Giáo viên",
+        isMine: m.teacherId === session.id,
+      })),
+    });
   } catch (e) {
     return errorResponse(
       "Chưa tải được kho học liệu. Nếu vừa nâng cấp, thầy hãy chạy file chay-trong-neon.sql trong Neon SQL Editor trước. (" +
@@ -66,7 +87,7 @@ export async function POST(req: Request) {
           ? Math.max(0, Math.round(Number(body.fileSize)))
           : 0,
         blobUrl,
-        visibility: body?.visibility === "private" ? "private" : "public",
+        visibility: normalizeVisibility(body?.visibility),
       })
       .returning();
     return NextResponse.json(

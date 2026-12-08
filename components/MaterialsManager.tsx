@@ -18,8 +18,16 @@ interface Material {
   fileSize: number;
   blobUrl: string;
   visibility: string;
+  ownerName?: string;
+  isMine?: boolean;
   createdAt: string;
 }
+
+const VISIBILITY_LABELS: Record<string, string> = {
+  private: "Riêng tư",
+  shared: "Chia sẻ giáo viên",
+  public: "Công khai",
+};
 
 function fmtSize(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -42,17 +50,20 @@ export default function MaterialsManager() {
   const [grade, setGrade] = useState("12");
   const [topic, setTopic] = useState("");
   const [visibility, setVisibility] = useState("public");
+  const [tab, setTab] = useState<"mine" | "shared">("mine");
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/materials");
+      const res = await fetch(
+        tab === "shared" ? "/api/materials?scope=shared" : "/api/materials"
+      );
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? "Không tải được kho học liệu.");
       setItems(json.materials ?? []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Không tải được kho học liệu.");
     }
-  }, []);
+  }, [tab]);
 
   useEffect(() => {
     void load();
@@ -152,14 +163,31 @@ export default function MaterialsManager() {
     <div>
       <h1>Kho học liệu</h1>
       <p className="muted">
-        Tải tài liệu Word, PDF, Excel, PowerPoint, ảnh lên kho. Học liệu{" "}
-        <strong>công khai</strong> học sinh xem và tải ở trang{" "}
-        <Link href="/hoc-lieu">/hoc-lieu</Link> không cần đăng nhập;{" "}
-        <strong>riêng tư</strong> chỉ giáo viên thấy.
+        Tải tài liệu Word, PDF, Excel, PowerPoint, ảnh lên kho.{" "}
+        <strong>Công khai</strong>: học sinh xem và tải ở trang{" "}
+        <Link href="/hoc-lieu">/hoc-lieu</Link> không cần đăng nhập.{" "}
+        <strong>Chia sẻ giáo viên</strong>: đồng nghiệp đã đăng nhập thấy và
+        tải được, học sinh không thấy. <strong>Riêng tư</strong>: chỉ mình
+        thầy thấy.
       </p>
+      <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
+        <button
+          className={`btn ${tab === "mine" ? "btn-primary" : ""}`}
+          onClick={() => setTab("mine")}
+        >
+          Học liệu của tôi
+        </button>
+        <button
+          className={`btn ${tab === "shared" ? "btn-primary" : ""}`}
+          onClick={() => setTab("shared")}
+        >
+          Học liệu dùng chung
+        </button>
+      </div>
       {error && <p className="alert alert-error">{error}</p>}
       {ok && <p className="alert alert-ok">{ok}</p>}
 
+      {tab === "mine" && (
       <section className="card">
         <h2>Thêm học liệu</h2>
         <label className="label">File (tối đa 50 MB)</label>
@@ -213,8 +241,9 @@ export default function MaterialsManager() {
               value={visibility}
               onChange={(e) => setVisibility(e.target.value)}
             >
+              <option value="private">Riêng tư (chỉ mình tôi)</option>
+              <option value="shared">Chia sẻ giáo viên (đồng nghiệp tải được)</option>
               <option value="public">Công khai cho học sinh</option>
-              <option value="private">Riêng tư (chỉ giáo viên)</option>
             </select>
           </div>
         </div>
@@ -228,9 +257,20 @@ export default function MaterialsManager() {
           </button>
         </div>
       </section>
+      )}
 
       <section className="card">
-        <h2>Học liệu của thầy ({items.length})</h2>
+        <h2>
+          {tab === "mine"
+            ? `Học liệu của thầy (${items.length})`
+            : `Học liệu dùng chung (${items.length})`}
+        </h2>
+        {tab === "shared" && (
+          <p className="muted">
+            Học liệu đồng nghiệp đã chia sẻ và học liệu công khai. Thầy tải về
+            dùng được; sửa/xóa chỉ chủ sở hữu mới làm được.
+          </p>
+        )}
         <div className="form-row">
           <input
             className="input"
@@ -271,6 +311,7 @@ export default function MaterialsManager() {
               <tr>
                 <th>Học liệu</th>
                 <th>Khối / Chủ đề</th>
+                {tab === "shared" && <th>Giáo viên chia sẻ</th>}
                 <th>Hiển thị</th>
                 <th></th>
               </tr>
@@ -295,11 +336,14 @@ export default function MaterialsManager() {
                       </>
                     ) : null}
                   </td>
+                  {tab === "shared" && (
+                    <td>{m.isMine ? "Của thầy" : (m.ownerName ?? "Giáo viên")}</td>
+                  )}
                   <td>
                     <span
                       className={`badge ${m.visibility === "public" ? "badge-green" : "badge-gray"}`}
                     >
-                      {m.visibility === "public" ? "Công khai" : "Riêng tư"}
+                      {VISIBILITY_LABELS[m.visibility] ?? m.visibility}
                     </span>
                   </td>
                   <td style={{ whiteSpace: "nowrap" }}>
@@ -311,23 +355,29 @@ export default function MaterialsManager() {
                     >
                       Mở file
                     </a>{" "}
-                    <button
-                      className="btn btn-sm"
-                      onClick={() =>
-                        void patch(m.id, {
-                          visibility:
-                            m.visibility === "public" ? "private" : "public",
-                        })
-                      }
-                    >
-                      {m.visibility === "public" ? "Ẩn đi" : "Công khai"}
-                    </button>{" "}
-                    <button
-                      className="btn btn-sm btn-danger"
-                      onClick={() => void remove(m)}
-                    >
-                      Xóa
-                    </button>
+                    {tab === "mine" && (
+                      <>
+                        <select
+                          className="select"
+                          style={{ width: "auto", display: "inline-block" }}
+                          value={m.visibility}
+                          onChange={(e) =>
+                            void patch(m.id, { visibility: e.target.value })
+                          }
+                          aria-label="Mức hiển thị"
+                        >
+                          <option value="private">Riêng tư</option>
+                          <option value="shared">Chia sẻ giáo viên</option>
+                          <option value="public">Công khai</option>
+                        </select>{" "}
+                        <button
+                          className="btn btn-sm btn-danger"
+                          onClick={() => void remove(m)}
+                        >
+                          Xóa
+                        </button>
+                      </>
+                    )}
                   </td>
                 </tr>
               ))}
