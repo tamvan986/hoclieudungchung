@@ -8,6 +8,7 @@ import {
   requireTeacher,
 } from "@/lib/api-helpers";
 import { loadPreviewParts } from "@/lib/preview-exam";
+import { contentDisposition } from "@/lib/download-filename";
 import { buildExamDocx, buildMultiExamDocx } from "@/lib/word-export";
 import {
   makeExamVariants,
@@ -79,7 +80,7 @@ export async function POST(req: Request) {
       headers: {
         "Content-Type":
           "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "Content-Disposition": `attachment; filename="${fileName}.docx"`,
+        "Content-Disposition": contentDisposition(`${fileName}.docx`),
       },
     });
   } catch (e) {

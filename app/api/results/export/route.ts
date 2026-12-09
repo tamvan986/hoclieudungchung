@@ -5,6 +5,7 @@ import { getDb, isDbConfigured } from "@/lib/db";
 import { classes, exams, rooms, submissions } from "@/lib/db/schema";
 import { scoreSubmission } from "@/lib/scoring";
 import { buildResultsWorkbook, type ResultsRow } from "@/lib/excel";
+import { contentDisposition } from "@/lib/download-filename";
 
 export const dynamic = "force-dynamic";
 
@@ -118,7 +119,7 @@ export async function GET(req: NextRequest) {
     headers: {
       "Content-Type":
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="bang-diem-${examId}.xlsx"`,
+      "Content-Disposition": contentDisposition(`bang-diem-${examId}.xlsx`),
     },
   });
 }

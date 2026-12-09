@@ -7,6 +7,7 @@
 // - Trong Kho đề thi: truyền `examId` ở chi tiết đề / từng dòng đề.
 import { useState } from "react";
 import { VARIANT_COUNTS } from "@/lib/exam-variants";
+import { fileNameFromContentDisposition } from "@/lib/download-filename";
 
 export interface ExamExportBarProps {
   examId?: number;
@@ -79,8 +80,7 @@ export default function ExamExportBar({
       }
       const blob = await res.blob();
       const cd = res.headers.get("Content-Disposition") || "";
-      const name =
-        /filename="([^"]+)"/.exec(cd)?.[1] || "de-thi.docx";
+      const name = fileNameFromContentDisposition(cd, "de-thi.docx");
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;

@@ -12,6 +12,7 @@ import { getDb } from "../../../../../lib/db";
 import { exams } from "../../../../../lib/db/schema";
 import { buildExamDocx, buildMultiExamDocx } from "../../../../../lib/word-export";
 import { canViewExam } from "../../../../../lib/sharing";
+import { contentDisposition } from "../../../../../lib/download-filename";
 import {
   makeExamVariants,
   normalizeVariantCount,
@@ -66,7 +67,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   return new NextResponse(new Uint8Array(buf), {
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      "Content-Disposition": `attachment; filename="${fileName}.docx"`,
+      "Content-Disposition": contentDisposition(`${fileName}.docx`),
     },
   });
 }

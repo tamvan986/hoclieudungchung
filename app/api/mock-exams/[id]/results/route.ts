@@ -9,6 +9,7 @@ import {
   requireTeacher,
 } from "@/lib/api-helpers";
 import { studentKey } from "@/lib/mock";
+import { contentDisposition } from "@/lib/download-filename";
 
 export const dynamic = "force-dynamic";
 
@@ -87,7 +88,7 @@ export async function GET(
     return new NextResponse("﻿" + [header, ...lines].join("\n"), {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="ket-qua-thi-thu-${mock.code}.csv"`,
+        "Content-Disposition": contentDisposition(`ket-qua-thi-thu-${mock.code}.csv`),
       },
     });
   }
