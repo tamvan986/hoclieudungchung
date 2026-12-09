@@ -6,9 +6,14 @@ import { MathText } from "./Katex";
 import {
   BANK_TYPES,
   CHAPTERS,
+  DEFAULT_LEVEL_MATRIX,
   LEVELS,
+  MATRIX_LEVELS,
+  levelMatrixTotals,
   type BankContent,
   type BankQuestionType,
+  type LevelMatrix,
+  type MatrixLevel,
 } from "@/lib/question-bank";
 import type { McqQuestion, ShortQuestion, TfQuestion } from "@/lib/exam-types";
 
@@ -32,7 +37,14 @@ interface Stats {
   tf: number;
   short: number;
   unclassified: number;
+  byTypeLevel?: Record<string, Record<string, number>>;
 }
+
+const PART_LABEL: Record<BankQuestionType, string> = {
+  mcq: "Phần I. Trắc nghiệm",
+  tf: "Phần II. Đúng/Sai",
+  short: "Phần III. Trả lời ngắn",
+};
 
 function typeLabel(t: string) {
   return BANK_TYPES.find((x) => x.value === t)?.label || t;
@@ -103,10 +115,13 @@ export default function QuestionsManager() {
 
   // Ma trận
   const [title, setTitle] = useState("Đề cuối kì Toán 12 (tạo theo ma trận)");
-  const [counts, setCounts] = useState({ mcq: 12, tf: 4, short: 6 });
+  const [levelMatrix, setLevelMatrix] = useState<LevelMatrix>(() =>
+    JSON.parse(JSON.stringify(DEFAULT_LEVEL_MATRIX))
+  );
+  // Số câu sẵn có dạng × mức độ (theo lọc chương của ma trận).
+  const [available, setAvailable] = useState<Record<string, Record<string, number>> | null>(null);
   const [duration, setDuration] = useState(90);
   const [matrixChapters, setMatrixChapters] = useState<string[]>([]);
-  const [matrixLevels, setMatrixLevels] = useState<string[]>([]);
   const [preview, setPreview] = useState<BankItem[]>([]);
   const [warning, setWarning] = useState("");
   const [showAnswers, setShowAnswers] = useState(true);
@@ -149,6 +164,24 @@ export default function QuestionsManager() {
     const t = setTimeout(load, 250);
     return () => clearTimeout(t);
   }, [load]);
+
+  // Cập nhật số câu sẵn có từng ô ma trận khi đổi lọc chương.
+  useEffect(() => {
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/questions/matrix", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ availableOnly: true, chapters: matrixChapters }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.available) setAvailable(data.available);
+      } catch {
+        /* giữ số cũ, bốc thử vẫn báo thiếu chính xác */
+      }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [matrixChapters]);
 
   async function extractAll() {
     if (
@@ -276,9 +309,9 @@ export default function QuestionsManager() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title,
-          counts,
+          matrix: levelMatrix,
+          counts: levelMatrixTotals(levelMatrix).byType,
           chapters: matrixChapters,
-          levels: matrixLevels,
           durationMinutes: duration,
           preview: previewOnly,
           pickedIds: !previewOnly && preview.length ? preview.map((x) => x.id) : undefined,
@@ -290,6 +323,7 @@ export default function QuestionsManager() {
         return;
       }
       if (previewOnly) {
+        if (data.available) setAvailable(data.available);
         setPreview(data.picked ?? []);
         setWarning(data.warning || "");
         setNotice(
@@ -313,8 +347,8 @@ export default function QuestionsManager() {
     try {
       const res = await fetch("/api/questions/matrix", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chapters: matrixChapters, levels: matrixLevels,
-          replace: { type: item.type, excludeIds: preview.map((x) => x.id) } }),
+        body: JSON.stringify({ chapters: matrixChapters,
+          replace: { type: item.type, level: item.level, excludeIds: preview.map((x) => x.id) } }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.item) { setError(data?.error || "Không đổi được câu."); return; }
@@ -447,27 +481,88 @@ export default function QuestionsManager() {
             placeholder="Thời gian (phút)"
           />
         </div>
-        <div className="form-row" style={{ marginTop: "0.75rem" }}>
-          {BANK_TYPES.map((t) => (
-            <label key={t.value}>
-              Số câu {t.label}
-              <input
-                className="input"
-                type="number"
-                min={0}
-                value={counts[t.value]}
-                onChange={(e) =>
-                  setCounts({
-                    ...counts,
-                    [t.value]: Math.max(0, Number(e.target.value) || 0),
-                  })
-                }
-              />
-            </label>
-          ))}
+        <p className="muted" style={{ marginBottom: "0.25rem" }}>
+          Ma trận mức độ — nhập số câu Nhận biết / Thông hiểu / Vận dụng /
+          Vận dụng cao cho từng phần. Dưới mỗi ô là số câu ngân hàng đang có
+          (theo lọc chương bên dưới); ô đỏ là cần nhiều hơn số đang có.
+        </p>
+        <div style={{ overflowX: "auto" }}>
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th style={{ textAlign: "left" }}>Phần</th>
+                {MATRIX_LEVELS.map((l) => (
+                  <th key={l}>{l}</th>
+                ))}
+                <th>Tổng phần</th>
+              </tr>
+            </thead>
+            <tbody>
+              {BANK_TYPES.map((t) => (
+                <tr key={t.value}>
+                  <td style={{ fontWeight: 600, whiteSpace: "nowrap" }}>{PART_LABEL[t.value]}</td>
+                  {MATRIX_LEVELS.map((l: MatrixLevel) => {
+                    const have =
+                      available?.[t.value]?.[l] ??
+                      stats?.byTypeLevel?.[t.value]?.[l];
+                    const need = levelMatrix[t.value][l];
+                    const short = have != null && need > have;
+                    return (
+                      <td key={l} style={{ textAlign: "center" }}>
+                        <input
+                          className="input"
+                          type="number"
+                          min={0}
+                          max={50}
+                          aria-label={`${PART_LABEL[t.value]} mức ${l}`}
+                          style={{
+                            width: "4.5rem",
+                            textAlign: "center",
+                            borderColor: short ? "#dc2626" : undefined,
+                            color: short ? "#dc2626" : undefined,
+                            fontWeight: short ? 700 : undefined,
+                          }}
+                          value={need}
+                          onChange={(e) =>
+                            setLevelMatrix({
+                              ...levelMatrix,
+                              [t.value]: {
+                                ...levelMatrix[t.value],
+                                [l]: Math.max(0, Math.min(50, Number(e.target.value) || 0)),
+                              },
+                            })
+                          }
+                        />
+                        <div
+                          className="muted"
+                          style={{ fontSize: "0.8rem", color: short ? "#dc2626" : undefined }}
+                        >
+                          {have != null ? `có ${have}` : ""}
+                        </div>
+                      </td>
+                    );
+                  })}
+                  <td style={{ textAlign: "center", fontWeight: 700 }}>
+                    {levelMatrixTotals(levelMatrix).byType[t.value]}
+                  </td>
+                </tr>
+              ))}
+              <tr>
+                <td style={{ fontWeight: 700 }}>Tổng mức độ</td>
+                {MATRIX_LEVELS.map((l) => (
+                  <td key={l} style={{ textAlign: "center", fontWeight: 700 }}>
+                    {levelMatrixTotals(levelMatrix).byLevel[l]}
+                  </td>
+                ))}
+                <td style={{ textAlign: "center", fontWeight: 700 }}>
+                  {levelMatrixTotals(levelMatrix).total} câu
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
         <p className="muted" style={{ marginBottom: "0.25rem" }}>
-          Lọc chương (không chọn = tất cả):
+          Lọc chương (không chọn = tất cả chương):
         </p>
         <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
           {CHAPTERS.map((c) => (
@@ -478,21 +573,6 @@ export default function QuestionsManager() {
                 onChange={() => toggle(matrixChapters, c, setMatrixChapters)}
               />
               {c}
-            </label>
-          ))}
-        </div>
-        <p className="muted" style={{ marginBottom: "0.25rem" }}>
-          Lọc mức độ (không chọn = tất cả):
-        </p>
-        <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-          {LEVELS.map((l) => (
-            <label key={l} className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={matrixLevels.includes(l)}
-                onChange={() => toggle(matrixLevels, l, setMatrixLevels)}
-              />
-              {l}
             </label>
           ))}
         </div>

@@ -53,7 +53,7 @@ export async function GET(req: Request) {
       );
     }
     const where = and(...conds);
-    const [rows, totalRows, statRows, chapterRows] = await Promise.all([
+    const [rows, totalRows, statRows, chapterRows, levelRows] = await Promise.all([
       db
         .select({
           id: questions.id,
@@ -95,11 +95,31 @@ export async function GET(req: Request) {
         .selectDistinct({ chapter: questions.chapter })
         .from(questions)
         .where(visible),
+      // Số câu sẵn có dạng × mức độ để đặt ma trận (của mình + dùng chung).
+      db
+        .select({
+          type: questions.type,
+          level: questions.level,
+          n: count(),
+        })
+        .from(questions)
+        .where(
+          or(eq(questions.teacherId, session.id), eq(questions.shared, true))
+        )
+        .groupBy(questions.type, questions.level),
     ]);
+    const byTypeLevel: Record<string, Record<string, number>> = {};
+    for (const r of levelRows) {
+      byTypeLevel[r.type] = byTypeLevel[r.type] || {};
+      byTypeLevel[r.type][r.level] = r.n;
+    }
     const total = totalRows[0]?.n ?? 0;
     return NextResponse.json({
-      stats: statRows[0] ?? {
-        total: 0, mine: 0, mineShared: 0, mcq: 0, tf: 0, short: 0, unclassified: 0,
+      stats: {
+        ...(statRows[0] ?? {
+          total: 0, mine: 0, mineShared: 0, mcq: 0, tf: 0, short: 0, unclassified: 0,
+        }),
+        byTypeLevel,
       },
       chapters: chapterRows.map((r) => r.chapter).sort(),
       page,

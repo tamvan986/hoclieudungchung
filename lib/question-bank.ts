@@ -154,6 +154,69 @@ export interface MatrixCounts {
   short: number;
 }
 
+/** Bốn mức độ của ma trận đề (không tính "Chưa phân loại"). */
+export const MATRIX_LEVELS = [
+  "Nhận biết",
+  "Thông hiểu",
+  "Vận dụng",
+  "Vận dụng cao",
+] as const;
+export type MatrixLevel = (typeof MATRIX_LEVELS)[number];
+
+/** Ma trận mức độ: mỗi phần (dạng câu) × 4 mức NB/TH/VD/VDC. */
+export type LevelMatrix = Record<BankQuestionType, Record<MatrixLevel, number>>;
+
+/** Ma trận mặc định: Phần I 5/4/2/1=12, Phần II 1/1/1/1=4, Phần III 1/2/2/1=6. */
+export const DEFAULT_LEVEL_MATRIX: LevelMatrix = {
+  mcq: { "Nhận biết": 5, "Thông hiểu": 4, "Vận dụng": 2, "Vận dụng cao": 1 },
+  tf: { "Nhận biết": 1, "Thông hiểu": 1, "Vận dụng": 1, "Vận dụng cao": 1 },
+  short: { "Nhận biết": 1, "Thông hiểu": 2, "Vận dụng": 2, "Vận dụng cao": 1 },
+};
+
+function cleanCount(v: unknown): number {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 200) : 0;
+}
+
+/**
+ * Chuẩn hóa ma trận từ client: nhận dạng {mcq:{"Nhận biết":5,...}}
+ * hoặc {mcq:[5,4,2,1]} theo thứ tự NB/TH/VD/VDC. Thiếu/sai -> 0.
+ */
+export function normalizeLevelMatrix(input: unknown): LevelMatrix {
+  const src = (input || {}) as Record<string, unknown>;
+  const out = {} as LevelMatrix;
+  for (const t of BANK_TYPES) {
+    const row = src[t.value];
+    out[t.value] = {} as Record<MatrixLevel, number>;
+    MATRIX_LEVELS.forEach((level, i) => {
+      out[t.value][level] = cleanCount(
+        Array.isArray(row) ? row[i] : (row as Record<string, unknown> | null)?.[level]
+      );
+    });
+  }
+  return out;
+}
+
+/** Tổng số câu từng phần + từng mức + toàn đề từ ma trận. */
+export function levelMatrixTotals(matrix: LevelMatrix) {
+  const byType: MatrixCounts = { mcq: 0, tf: 0, short: 0 };
+  const byLevel = Object.fromEntries(
+    MATRIX_LEVELS.map((l) => [l, 0])
+  ) as Record<MatrixLevel, number>;
+  for (const t of BANK_TYPES) {
+    for (const level of MATRIX_LEVELS) {
+      const n = cleanCount(matrix?.[t.value]?.[level]);
+      byType[t.value] += n;
+      byLevel[level] += n;
+    }
+  }
+  return {
+    byType,
+    byLevel,
+    total: byType.mcq + byType.tf + byType.short,
+  };
+}
+
 export interface MatrixPoolItem {
   id: number;
   type: BankQuestionType;
@@ -165,6 +228,70 @@ export interface MatrixPoolItem {
 export interface MatrixResult {
   picked: MatrixPoolItem[];
   shortages: { type: BankQuestionType; need: number; have: number }[];
+}
+
+export interface LevelMatrixShortage {
+  type: BankQuestionType;
+  level: MatrixLevel;
+  need: number;
+  have: number;
+}
+
+export interface LevelMatrixResult {
+  picked: MatrixPoolItem[];
+  shortages: LevelMatrixShortage[];
+}
+
+/** Số câu sẵn có theo dạng × mức độ (lọc chương nếu có) để thầy đặt ma trận. */
+export function countByTypeLevel(
+  pool: MatrixPoolItem[],
+  chapters: string[] = []
+): LevelMatrix {
+  const out = normalizeLevelMatrix(null);
+  const wanted = chapters.filter(Boolean);
+  for (const q of pool) {
+    if (wanted.length && !wanted.includes(q.chapter)) continue;
+    if ((MATRIX_LEVELS as readonly string[]).includes(q.level))
+      out[q.type][q.level as MatrixLevel] += 1;
+  }
+  return out;
+}
+
+/**
+ * Bốc đúng số câu từng ô phần × mức độ của ma trận (lọc chương thêm nếu có),
+ * không trùng câu, báo thiếu theo từng ô: phần, mức, cần, có.
+ */
+export function pickLevelMatrix(
+  pool: MatrixPoolItem[],
+  matrix: LevelMatrix,
+  filters: { chapters?: string[] } = {},
+  rng: () => number = Math.random
+): LevelMatrixResult {
+  const chapters = filters.chapters?.filter(Boolean) || [];
+  const eligible = pool.filter(
+    (q) => chapters.length === 0 || chapters.includes(q.chapter)
+  );
+  const picked: MatrixPoolItem[] = [];
+  const shortages: LevelMatrixShortage[] = [];
+  const used = new Set<number>();
+  for (const t of BANK_TYPES) {
+    for (const level of MATRIX_LEVELS) {
+      const need = cleanCount(matrix?.[t.value]?.[level]);
+      if (need === 0) continue;
+      const candidates = shuffled(
+        eligible.filter(
+          (q) => q.type === t.value && q.level === level && !used.has(q.id)
+        ),
+        rng
+      );
+      const take = candidates.slice(0, need);
+      take.forEach((q) => used.add(q.id));
+      picked.push(...take);
+      if (take.length < need)
+        shortages.push({ type: t.value, level, need, have: candidates.length });
+    }
+  }
+  return { picked, shortages };
 }
 
 function shuffled<T>(arr: T[], rng: () => number): T[] {
