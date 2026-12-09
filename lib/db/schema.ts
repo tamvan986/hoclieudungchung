@@ -24,6 +24,10 @@ export const teachers = pgTable("teachers", {
   trialUsesLeft: integer("trial_uses_left").notNull().default(5),
   /** true = đã được quản trị viên kích hoạt, dùng AI không giới hạn. */
   isPro: boolean("is_pro").notNull().default(false),
+  /** Email Gmail khi đăng nhập bằng Google; null với tài khoản thường. */
+  email: varchar("email", { length: 256 }).unique(),
+  /** Mã định danh Google (sub); null nếu chưa liên kết. */
+  googleId: text("google_id").unique(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 

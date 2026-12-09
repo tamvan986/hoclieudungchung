@@ -5,10 +5,13 @@ import { getSession } from "@/lib/auth";
 import { getDb, isDbConfigured } from "@/lib/db";
 import { teachers } from "@/lib/db/schema";
 import LoginForm from "./LoginForm";
+import { GOOGLE_ERRORS } from "@/lib/google-auth";
+import GoogleButton from "@/components/GoogleButton";
 
 export const dynamic = "force-dynamic";
 
 const ERROR_MESSAGES: Record<string, string> = {
+  ...GOOGLE_ERRORS,
   invalid: "Tên đăng nhập hoặc mật khẩu không đúng.",
   db: "Cơ sở dữ liệu chưa được cấu hình. Vui lòng liên hệ quản trị viên.",
   required: "Vui lòng nhập tên đăng nhập và mật khẩu.",
@@ -65,6 +68,7 @@ export default async function LoginPage({
 
       <div className="card">
         <LoginForm initialError={errorMsg} />
+        <GoogleButton />
       </div>
 
       <p>

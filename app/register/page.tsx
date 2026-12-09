@@ -5,6 +5,7 @@ import { getSession } from "@/lib/auth";
 import { getDb, isDbConfigured } from "@/lib/db";
 import { teachers } from "@/lib/db/schema";
 import RegisterForm from "./RegisterForm";
+import GoogleButton from "@/components/GoogleButton";
 
 export const dynamic = "force-dynamic";
 
@@ -50,6 +51,7 @@ export default async function RegisterPage() {
 
       <div className="card">
         <RegisterForm isFirst={isFirst} />
+        <GoogleButton />
       </div>
 
       <p>
