@@ -1,0 +1,548 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { MathText } from "./Katex";
+import {
+  BANK_TYPES,
+  CHAPTERS,
+  LEVELS,
+  type BankContent,
+  type BankQuestionType,
+} from "@/lib/question-bank";
+import type { McqQuestion, ShortQuestion, TfQuestion } from "@/lib/exam-types";
+
+interface BankItem {
+  id: number;
+  type: BankQuestionType;
+  content: BankContent;
+  chapter: string;
+  level: string;
+  sourceTitle: string;
+  shared: boolean;
+  isMine: boolean;
+  ownerName: string;
+}
+
+interface Stats {
+  total: number;
+  mine: number;
+  mcq: number;
+  tf: number;
+  short: number;
+  unclassified: number;
+}
+
+function typeLabel(t: string) {
+  return BANK_TYPES.find((x) => x.value === t)?.label || t;
+}
+
+function QuestionPreview({ item }: { item: BankItem }) {
+  const c = item.content;
+  return (
+    <div>
+      <MathText text={c.question || ""} />
+      {item.type === "mcq" && (
+        <div style={{ marginTop: "0.4rem" }}>
+          {((c as McqQuestion).options || []).map((op, i) => (
+            <div
+              key={i}
+              style={{
+                fontWeight: i === (c as McqQuestion).answer ? 700 : 400,
+                color: i === (c as McqQuestion).answer ? "#166534" : undefined,
+              }}
+            >
+              {"ABCD"[i]}. <MathText text={op} />
+              {i === (c as McqQuestion).answer ? " ✓" : ""}
+            </div>
+          ))}
+        </div>
+      )}
+      {item.type === "tf" && (
+        <div style={{ marginTop: "0.4rem" }}>
+          {((c as TfQuestion).statements || []).map((s, i) => (
+            <div key={i}>
+              {"abcd"[i]}) <MathText text={s.text} /> —{" "}
+              <strong>{s.answer ? "Đúng" : "Sai"}</strong>
+            </div>
+          ))}
+        </div>
+      )}
+      {item.type === "short" && (
+        <div style={{ marginTop: "0.4rem" }}>
+          Đáp số: <strong>{(c as ShortQuestion).answer}</strong>
+        </div>
+      )}
+      {c.explanation && (
+        <details style={{ marginTop: "0.4rem" }}>
+          <summary className="muted">Lời giải</summary>
+          <MathText text={c.explanation} />
+        </details>
+      )}
+    </div>
+  );
+}
+
+export default function QuestionsManager() {
+  const [items, setItems] = useState<BankItem[]>([]);
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [type, setType] = useState("");
+  const [chapter, setChapter] = useState("");
+  const [level, setLevel] = useState("");
+  const [scope, setScope] = useState("all");
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  // Ma trận
+  const [title, setTitle] = useState("Đề cuối kì Toán 12 (tạo theo ma trận)");
+  const [counts, setCounts] = useState({ mcq: 12, tf: 4, short: 6 });
+  const [duration, setDuration] = useState(90);
+  const [matrixChapters, setMatrixChapters] = useState<string[]>([]);
+  const [matrixLevels, setMatrixLevels] = useState<string[]>([]);
+  const [preview, setPreview] = useState<BankItem[]>([]);
+  const [warning, setWarning] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const sp = new URLSearchParams();
+      if (type) sp.set("type", type);
+      if (chapter) sp.set("chapter", chapter);
+      if (level) sp.set("level", level);
+      if (scope) sp.set("scope", scope);
+      if (q.trim()) sp.set("q", q.trim());
+      const res = await fetch(`/api/questions?${sp.toString()}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.error || "Không tải được ngân hàng câu hỏi.");
+        return;
+      }
+      setItems(data.questions ?? []);
+      setStats(data.stats ?? null);
+    } catch {
+      setError("Không kết nối được máy chủ.");
+    } finally {
+      setLoading(false);
+    }
+  }, [type, chapter, level, scope, q]);
+
+  useEffect(() => {
+    const t = setTimeout(load, 250);
+    return () => clearTimeout(t);
+  }, [load]);
+
+  async function extractAll() {
+    if (
+      !confirm(
+        "Tách toàn bộ câu hỏi từ mọi đề của thầy vào ngân hàng? Câu trùng tự bỏ qua."
+      )
+    )
+      return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/questions/extract", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ all: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.error || "Không tách được câu.");
+        return;
+      }
+      setNotice(data.message || "Đã tách câu vào ngân hàng.");
+      await load();
+    } catch {
+      setError("Không kết nối được máy chủ.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function patchItem(id: number, patch: Record<string, unknown>) {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/questions/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.error || "Không sửa được câu hỏi.");
+        return;
+      }
+      await load();
+    } catch {
+      setError("Không kết nối được máy chủ.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteItem(item: BankItem) {
+    if (!confirm("Xóa câu này khỏi ngân hàng?")) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/questions/${item.id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.error || "Không xóa được câu hỏi.");
+        return;
+      }
+      setNotice("Đã xóa câu khỏi ngân hàng.");
+      await load();
+    } catch {
+      setError("Không kết nối được máy chủ.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggle(list: string[], value: string, set: (v: string[]) => void) {
+    set(list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
+  }
+
+  async function matrix(previewOnly: boolean) {
+    setBusy(true);
+    setError("");
+    setWarning("");
+    try {
+      const res = await fetch("/api/questions/matrix", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title,
+          counts,
+          chapters: matrixChapters,
+          levels: matrixLevels,
+          durationMinutes: duration,
+          preview: previewOnly,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.error || "Không tạo được đề theo ma trận.");
+        return;
+      }
+      if (previewOnly) {
+        setPreview(data.picked ?? []);
+        setWarning(data.warning || "");
+        setNotice(
+          data.warning
+            ? "Bốc thử xong nhưng chưa đủ câu, xem cảnh báo bên dưới."
+            : `Bốc thử đủ ${data.pickedCount} câu. Thầy xem trước rồi bấm "Tạo đề và lưu vào Kho đề thi".`
+        );
+      } else {
+        setPreview([]);
+        setNotice(data.message || "Đã tạo đề theo ma trận.");
+      }
+    } catch {
+      setError("Không kết nối được máy chủ.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const chapterOptions = Array.from(
+    new Set([...CHAPTERS, ...items.map((i) => i.chapter)])
+  );
+
+  return (
+    <div>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "0.5rem",
+        }}
+      >
+        <h1>Ngân hàng câu hỏi</h1>
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          <button className="btn" disabled={busy} onClick={extractAll}>
+            Tách tất cả đề của tôi vào ngân hàng
+          </button>
+          <Link href="/admin/exams" className="btn">
+            Kho đề thi
+          </Link>
+        </div>
+      </div>
+      <p className="muted">
+        Mỗi câu đứng riêng, gắn nhãn chương và mức độ. Tách câu từ các đề
+        trong kho, kiểm tra nhãn, rồi bốc câu theo ma trận ghép thành đề mới.
+        Câu trùng nội dung tự bỏ qua.
+      </p>
+      {error && <div className="alert alert-error">{error}</div>}
+      {notice && <div className="alert alert-ok">{notice}</div>}
+
+      {stats && (
+        <div className="stat-grid">
+          <div className="stat-card">
+            <div className="num">{stats.total}</div>
+            <div className="lbl">Câu thấy được ({stats.mine} của thầy)</div>
+          </div>
+          <div className="stat-card">
+            <div className="num">{stats.mcq}</div>
+            <div className="lbl">Trắc nghiệm</div>
+          </div>
+          <div className="stat-card">
+            <div className="num">{stats.tf}</div>
+            <div className="lbl">Đúng/Sai</div>
+          </div>
+          <div className="stat-card">
+            <div className="num">{stats.short}</div>
+            <div className="lbl">Trả lời ngắn</div>
+          </div>
+          <div className="stat-card">
+            <div className="num">{stats.unclassified}</div>
+            <div className="lbl">Chưa phân loại đủ nhãn</div>
+          </div>
+        </div>
+      )}
+
+      <div className="card">
+        <h2>Tạo đề theo ma trận</h2>
+        <div className="form-row">
+          <input
+            className="input"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Tên đề mới"
+          />
+          <input
+            className="input"
+            type="number"
+            min={5}
+            value={duration}
+            onChange={(e) => setDuration(Number(e.target.value) || 90)}
+            placeholder="Thời gian (phút)"
+          />
+        </div>
+        <div className="form-row" style={{ marginTop: "0.75rem" }}>
+          {BANK_TYPES.map((t) => (
+            <label key={t.value}>
+              Số câu {t.label}
+              <input
+                className="input"
+                type="number"
+                min={0}
+                value={counts[t.value]}
+                onChange={(e) =>
+                  setCounts({
+                    ...counts,
+                    [t.value]: Math.max(0, Number(e.target.value) || 0),
+                  })
+                }
+              />
+            </label>
+          ))}
+        </div>
+        <p className="muted" style={{ marginBottom: "0.25rem" }}>
+          Lọc chương (không chọn = tất cả):
+        </p>
+        <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+          {CHAPTERS.map((c) => (
+            <label key={c} className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={matrixChapters.includes(c)}
+                onChange={() => toggle(matrixChapters, c, setMatrixChapters)}
+              />
+              {c}
+            </label>
+          ))}
+        </div>
+        <p className="muted" style={{ marginBottom: "0.25rem" }}>
+          Lọc mức độ (không chọn = tất cả):
+        </p>
+        <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+          {LEVELS.map((l) => (
+            <label key={l} className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={matrixLevels.includes(l)}
+                onChange={() => toggle(matrixLevels, l, setMatrixLevels)}
+              />
+              {l}
+            </label>
+          ))}
+        </div>
+        <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.75rem", flexWrap: "wrap" }}>
+          <button className="btn" disabled={busy} onClick={() => matrix(true)}>
+            Bốc thử xem trước
+          </button>
+          <button
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => matrix(false)}
+          >
+            Tạo đề và lưu vào Kho đề thi
+          </button>
+        </div>
+        {warning && (
+          <div className="alert alert-error" style={{ marginTop: "0.75rem" }}>
+            {warning}
+          </div>
+        )}
+        {preview.length > 0 && (
+          <div style={{ marginTop: "1rem" }}>
+            <h3>Xem trước {preview.length} câu đã bốc</h3>
+            {preview.map((item, idx) => (
+              <div
+                key={item.id}
+                style={{ borderTop: "1px solid #e5e7eb", padding: "0.75rem 0" }}
+              >
+                <span className="badge badge-blue">{typeLabel(item.type)}</span>{" "}
+                <span className="badge badge-gray">{item.chapter}</span>{" "}
+                <span className="badge badge-yellow">{item.level}</span>
+                <div style={{ marginTop: "0.4rem" }}>
+                  <strong>Câu {idx + 1}.</strong> <QuestionPreview item={item} />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="form-row">
+          <input
+            className="input"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Tìm trong nội dung câu, nguồn đề..."
+          />
+          <select className="select" value={type} onChange={(e) => setType(e.target.value)}>
+            <option value="">Tất cả dạng câu</option>
+            {BANK_TYPES.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+          <select
+            className="select"
+            value={chapter}
+            onChange={(e) => setChapter(e.target.value)}
+          >
+            <option value="">Tất cả chương</option>
+            {chapterOptions.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <select className="select" value={level} onChange={(e) => setLevel(e.target.value)}>
+            <option value="">Tất cả mức độ</option>
+            {LEVELS.map((l) => (
+              <option key={l} value={l}>
+                {l}
+              </option>
+            ))}
+          </select>
+          <select className="select" value={scope} onChange={(e) => setScope(e.target.value)}>
+            <option value="all">Của tôi + dùng chung</option>
+            <option value="mine">Chỉ của tôi</option>
+            <option value="shared">Chỉ dùng chung</option>
+          </select>
+        </div>
+      </div>
+
+      {loading ? (
+        <p className="muted">Đang tải...</p>
+      ) : items.length === 0 ? (
+        <div className="card" style={{ textAlign: "center", padding: "2rem" }}>
+          <p style={{ fontSize: "1.1rem" }}>Ngân hàng chưa có câu nào khớp lọc</p>
+          <p className="muted">
+            Bấm “Tách tất cả đề của tôi vào ngân hàng” ở trên, hoặc vào Kho đề
+            thi bấm “Tách câu vào ngân hàng” ở từng đề.
+          </p>
+        </div>
+      ) : (
+        items.map((item) => (
+          <div className="card" key={item.id}>
+            <div
+              style={{
+                display: "flex",
+                gap: "0.5rem",
+                flexWrap: "wrap",
+                alignItems: "center",
+              }}
+            >
+              <span className="badge badge-blue">{typeLabel(item.type)}</span>
+              <span className="badge badge-gray">{item.chapter}</span>
+              <span className="badge badge-yellow">{item.level}</span>
+              {item.shared && <span className="badge badge-green">Đã chia sẻ</span>}
+              <span className="muted" style={{ fontSize: "0.85rem" }}>
+                Nguồn: {item.sourceTitle || "—"}
+                {!item.isMine ? ` · ${item.ownerName}` : ""}
+              </span>
+            </div>
+            <div style={{ marginTop: "0.6rem" }}>
+              <QuestionPreview item={item} />
+            </div>
+            {item.isMine && (
+              <div
+                className="form-row"
+                style={{ marginTop: "0.75rem", alignItems: "end" }}
+              >
+                <label>
+                  Chương
+                  <select
+                    className="select"
+                    value={item.chapter}
+                    disabled={busy}
+                    onChange={(e) => patchItem(item.id, { chapter: e.target.value })}
+                  >
+                    {chapterOptions.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Mức độ
+                  <select
+                    className="select"
+                    value={item.level}
+                    disabled={busy}
+                    onChange={(e) => patchItem(item.id, { level: e.target.value })}
+                  >
+                    {LEVELS.map((l) => (
+                      <option key={l} value={l}>
+                        {l}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  className="btn btn-sm"
+                  disabled={busy}
+                  onClick={() => patchItem(item.id, { shared: !item.shared })}
+                >
+                  {item.shared ? "Ngừng chia sẻ" : "Chia sẻ cho giáo viên"}
+                </button>
+                <button
+                  className="btn btn-sm btn-danger"
+                  disabled={busy}
+                  onClick={() => deleteItem(item)}
+                >
+                  Xóa
+                </button>
+              </div>
+            )}
+          </div>
+        ))
+      )}
+    </div>
+  );
+}

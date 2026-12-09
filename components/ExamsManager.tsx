@@ -36,6 +36,7 @@ export default function ExamsManager() {
   const [tab, setTab] = useState<"mine" | "shared">("mine");
   const [busyId, setBusyId] = useState<number | null>(null);
   const [importing, setImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState("");
   const importInputRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -94,51 +95,123 @@ export default function ExamsManager() {
     const list = files ? Array.from(files) : [];
     if (list.length === 0) return;
     setImporting(true);
+    setImportProgress("Đang đọc file...");
     setError("");
     setNotice("");
     const okTitles: string[] = [];
+    const skippedTitles: string[] = [];
     const failures: string[] = [];
-    for (const file of list) {
-      try {
-        const text = await file.text();
+    // Chuẩn hóa tên đề để so trùng: bỏ khoảng trắng thừa, không phân biệt hoa/thường.
+    const normTitle = (t: string) =>
+      t.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+    // Tên đề đã có trong kho của mình (danh sách đang tải, nếu đang ở tab
+    // "Đề của tôi") + tên các đề nhập thành công trong lượt này. Máy chủ
+    // cũng kiểm tra trùng theo tài khoản nên danh sách đang lọc dở cũng
+    // không gây nhân đôi (máy chủ trả 409 -> tính là bỏ qua).
+    const knownTitles = new Set<string>(
+      tab === "mine" ? exams.map((e) => normTitle(e.title)) : []
+    );
+    try {
+      // Đọc và phân tích tất cả file trước để biết tổng số đề (hiển thị
+      // tiến trình x/y). Mỗi file có thể chứa 1 đề (object) hoặc nhiều đề
+      // (mảng JSON) — file tổng hợp nhiều đề nhập được trong một lần chọn.
+      const queue: { exam: unknown; fileName: string }[] = [];
+      for (const file of list) {
         let data: unknown;
         try {
-          data = JSON.parse(text);
+          data = JSON.parse(await file.text());
         } catch {
           failures.push(`${file.name}: không phải JSON hợp lệ`);
           continue;
         }
-        const res = await fetch("/api/exams/import", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(data),
-        });
-        const out = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          failures.push(`${file.name}: ${out?.error || "không nhập được"}`);
+        if (Array.isArray(data)) {
+          if (data.length === 0) {
+            failures.push(`${file.name}: mảng JSON rỗng, không có đề nào`);
+            continue;
+          }
+          for (const exam of data) queue.push({ exam, fileName: file.name });
+        } else if (data && typeof data === "object") {
+          queue.push({ exam: data, fileName: file.name });
+        } else {
+          failures.push(`${file.name}: JSON phải là 1 đề hoặc mảng các đề`);
+        }
+      }
+      const total = queue.length;
+      for (let i = 0; i < total; i++) {
+        const { exam, fileName } = queue[i];
+        setImportProgress(`Đang nhập ${i + 1}/${total}...`);
+        const rawTitle =
+          exam && typeof exam === "object"
+            ? (exam as { title?: unknown }).title
+            : undefined;
+        const title =
+          typeof rawTitle === "string" && rawTitle.trim()
+            ? rawTitle.trim()
+            : "Đề nhập từ file JSON";
+        if (knownTitles.has(normTitle(title))) {
+          skippedTitles.push(title);
           continue;
         }
-        const c = out?.exam?.partCounts;
-        okTitles.push(
-          `"${out?.exam?.title ?? file.name}"` +
-            (c ? ` (TN ${c.mcq} · Đ/S ${c.tf} · Ngắn ${c.short} · Tự luận ${c.essay})` : "")
-        );
-      } catch {
-        failures.push(`${file.name}: không đọc được file`);
+        try {
+          const res = await fetch("/api/exams/import", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(exam),
+          });
+          const out = await res.json().catch(() => ({}));
+          if (res.status === 409 || out?.code === "DUPLICATE_TITLE") {
+            knownTitles.add(normTitle(title));
+            skippedTitles.push(title);
+            continue;
+          }
+          if (!res.ok) {
+            failures.push(`"${title}" (${fileName}): ${out?.error || "không nhập được"}`);
+            continue;
+          }
+          knownTitles.add(normTitle(out?.exam?.title ?? title));
+          const c = out?.exam?.partCounts;
+          okTitles.push(
+            `"${out?.exam?.title ?? title}"` +
+              (c ? ` (TN ${c.mcq} · Đ/S ${c.tf} · Ngắn ${c.short} · Tự luận ${c.essay})` : "")
+          );
+        } catch {
+          failures.push(`"${title}" (${fileName}): không kết nối được máy chủ`);
+        }
       }
+      const firstFew = (arr: string[], n: number) =>
+        arr.slice(0, n).join("; ") +
+        (arr.length > n ? `; và ${arr.length - n} mục nữa` : "");
+      const summary: string[] = [];
+      if (okTitles.length > 0) {
+        summary.push(
+          `Đã nhập ${okTitles.length} đề vào kho (bản nháp)` +
+            (okTitles.length <= 5 ? `: ${okTitles.join("; ")}` : "") +
+            `. Thầy bấm Xem/Sửa kiểm tra đáp án trước khi xuất bản.`
+        );
+      }
+      if (skippedTitles.length > 0) {
+        summary.push(
+          `Bỏ qua ${skippedTitles.length} đề trùng tên đã có trong kho: ${firstFew(
+            skippedTitles.map((t) => `"${t}"`),
+            5
+          )}.`
+        );
+      }
+      if (summary.length > 0) setNotice(summary.join(" "));
+      if (failures.length > 0) {
+        setError(
+          `Chưa nhập được ${failures.length} mục: ${firstFew(failures, 5)}.`
+        );
+      }
+      if (okTitles.length > 0) {
+        setTab("mine");
+        await load();
+      }
+    } finally {
+      setImporting(false);
+      setImportProgress("");
+      if (importInputRef.current) importInputRef.current.value = "";
     }
-    if (okTitles.length > 0) {
-      setNotice(
-        `Đã nhập ${okTitles.length} đề vào kho (bản nháp): ${okTitles.join("; ")}. Thầy bấm Xem/Sửa kiểm tra đáp án trước khi xuất bản.`
-      );
-      setTab("mine");
-      await load();
-    }
-    if (failures.length > 0) {
-      setError(`Chưa nhập được: ${failures.join("; ")}.`);
-    }
-    setImporting(false);
-    if (importInputRef.current) importInputRef.current.value = "";
   }
 
   async function duplicateExam(e: ExamItem) {
@@ -198,6 +271,62 @@ export default function ExamsManager() {
     );
   }
 
+  async function extractToBank(e: ExamItem) {
+    setBusyId(e.id);
+    setError("");
+    try {
+      const res = await fetch("/api/questions/extract", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ examId: e.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.error || "Không tách được câu vào ngân hàng.");
+        return;
+      }
+      setNotice(
+        `${data.message || "Đã tách câu vào ngân hàng."} Mở mục Ngân hàng câu hỏi để xem và tạo đề theo ma trận.`
+      );
+    } catch {
+      setError("Không kết nối được máy chủ.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function extractAllToBank() {
+    if (
+      !confirm(
+        "Tách toàn bộ câu hỏi từ mọi đề của thầy vào ngân hàng câu hỏi? Câu trùng tự bỏ qua."
+      )
+    )
+      return;
+    setImporting(true);
+    setImportProgress("Đang tách câu vào ngân hàng...");
+    setError("");
+    try {
+      const res = await fetch("/api/questions/extract", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ all: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.error || "Không tách được câu vào ngân hàng.");
+        return;
+      }
+      setNotice(
+        `${data.message || "Đã tách câu vào ngân hàng."} Mở mục Ngân hàng câu hỏi để xem và tạo đề theo ma trận.`
+      );
+    } catch {
+      setError("Không kết nối được máy chủ.");
+    } finally {
+      setImporting(false);
+      setImportProgress("");
+    }
+  }
+
   async function deleteExam(e: ExamItem) {
     if (!confirm(`Xóa đề thi "${e.title}"? Thao tác này không thể hoàn tác.`)) return;
     await callApi(
@@ -225,8 +354,14 @@ export default function ExamsManager() {
             disabled={importing}
             onClick={() => importInputRef.current?.click()}
           >
-            {importing ? "Đang nhập đề..." : "Nhập đề từ file JSON"}
+            {importing ? importProgress || "Đang nhập đề..." : "Nhập đề từ file JSON"}
           </button>
+          <button className="btn" disabled={importing} onClick={extractAllToBank}>
+            Tách tất cả đề của tôi vào ngân hàng
+          </button>
+          <Link href="/admin/questions" className="btn">
+            Ngân hàng câu hỏi
+          </Link>
           <Link href="/admin/exams/create" className="btn btn-primary">
             + Tạo đề thi mới
           </Link>
@@ -352,6 +487,13 @@ export default function ExamsManager() {
                   <td style={{ whiteSpace: "nowrap" }}>
                     <button className="btn btn-sm" onClick={() => setViewing(e)}>
                       Xem
+                    </button>{" "}
+                    <button
+                      className="btn btn-sm"
+                      disabled={busyId === e.id}
+                      onClick={() => extractToBank(e)}
+                    >
+                      Tách câu vào ngân hàng
                     </button>{" "}
                     {tab === "shared" ? (
                       <>

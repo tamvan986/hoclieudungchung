@@ -19,6 +19,7 @@ export default async function Header() {
               <Link href="/admin/classes">Lớp &amp; Học sinh</Link>
               <Link href="/admin/exams/create">Tạo đề AI</Link>
               <Link href="/admin/exams">Kho đề thi</Link>
+              <Link href="/admin/questions">Ngân hàng câu hỏi</Link>
               <Link href="/admin/materials">Học liệu của tôi</Link>
               <Link href="/admin/mock-exams">Đề thi thử</Link>
               <Link href="/admin/exams/assign">Giao đề &amp; Phòng thi</Link>

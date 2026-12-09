@@ -10,6 +10,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import type { ExamParts, EssayScores, StudentAnswers } from "../exam-types";
+import type { BankContent } from "../question-bank";
 
 export const teachers = pgTable("teachers", {
   id: serial("id").primaryKey(),
@@ -172,4 +173,24 @@ export const mockAttempts = pgTable("mock_attempts", {
   totalScore: numeric("total_score", { precision: 6, scale: 3 }),
   essayPending: boolean("essay_pending").notNull().default(false),
   durationSeconds: integer("duration_seconds"),
+});
+
+// ---------- Ngân hàng câu hỏi (12/2026) ----------
+export const questions = pgTable("questions", {
+  id: serial("id").primaryKey(),
+  teacherId: integer("teacher_id")
+    .notNull()
+    .references(() => teachers.id, { onDelete: "cascade" }),
+  /** 'mcq' | 'tf' | 'short' */
+  type: varchar("type", { length: 16 }).notNull(),
+  /** Nội dung câu đúng hình dạng item trong ExamParts. */
+  content: jsonb("content").$type<BankContent>().notNull(),
+  chapter: varchar("chapter", { length: 128 }).notNull().default("Chưa phân loại"),
+  level: varchar("level", { length: 32 }).notNull().default("Chưa phân loại"),
+  sourceTitle: varchar("source_title", { length: 256 }).notNull().default(""),
+  /** Hash nội dung để chống trùng trong ngân hàng của một giáo viên. */
+  contentHash: varchar("content_hash", { length: 64 }).notNull(),
+  /** true = đồng nghiệp xem và bốc vào đề của họ được; sửa/xóa chỉ chủ. */
+  shared: boolean("shared").notNull().default(false),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
 });

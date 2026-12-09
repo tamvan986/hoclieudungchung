@@ -1,0 +1,238 @@
+// Ngân hàng câu hỏi: tách câu lẻ từ đề nguyên bộ, gắn nhãn chương/mức độ,
+// bốc câu theo ma trận ghép thành đề mới. Hàm thuần, dùng chung API + kiểm thử.
+import type {
+  ExamParts,
+  McqQuestion,
+  ShortQuestion,
+  TfQuestion,
+} from "./exam-types";
+import { newId } from "./exam-types";
+
+export type BankQuestionType = "mcq" | "tf" | "short";
+export type BankContent = McqQuestion | TfQuestion | ShortQuestion;
+
+export const BANK_TYPES: { value: BankQuestionType; label: string }[] = [
+  { value: "mcq", label: "Trắc nghiệm" },
+  { value: "tf", label: "Đúng/Sai" },
+  { value: "short", label: "Trả lời ngắn" },
+];
+
+export const CHAPTERS = [
+  "Hàm số và đạo hàm",
+  "Nguyên hàm – Tích phân",
+  "Mũ – Logarit",
+  "Vectơ và tọa độ Oxyz",
+  "Hình học không gian",
+  "Thống kê",
+  "Xác suất",
+  "Dãy số – Cấp số",
+  "Chưa phân loại",
+] as const;
+
+export const LEVELS = [
+  "Nhận biết",
+  "Thông hiểu",
+  "Vận dụng",
+  "Vận dụng cao",
+  "Chưa phân loại",
+] as const;
+
+export interface ExtractedQuestion {
+  type: BankQuestionType;
+  content: BankContent;
+  chapter: string;
+  level: string;
+  sourceTitle: string;
+  contentHash: string;
+}
+
+/** Bỏ dấu tiếng Việt + LaTeX để so trùng/tìm kiếm/gắn nhãn. */
+export function normalizeText(s: string): string {
+  return (s || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase()
+    .replace(/\\[a-zA-Z]+/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function questionText(type: BankQuestionType, c: BankContent): string {
+  if (type === "mcq") {
+    const q = c as McqQuestion;
+    return `${q.question} ${(q.options || []).join(" ")}`;
+  }
+  if (type === "tf") {
+    const q = c as TfQuestion;
+    return `${q.question} ${(q.statements || []).map((s) => s.text).join(" ")}`;
+  }
+  return (c as ShortQuestion).question || "";
+}
+
+/** Hash nội dung (FNV-1a 64-bit dạng hex) để chống trùng trong ngân hàng của một giáo viên. */
+export function contentHash(type: BankQuestionType, c: BankContent): string {
+  const text = `${type}|${normalizeText(questionText(type, c))}`;
+  let h1 = BigInt("0xcbf29ce484222325");
+  const prime = BigInt("0x100000001b3");
+  const mask = BigInt("0xffffffffffffffff");
+  for (let i = 0; i < text.length; i++) {
+    h1 ^= BigInt(text.charCodeAt(i));
+    h1 = (h1 * prime) & mask;
+  }
+  return h1.toString(16).padStart(16, "0");
+}
+
+const CHAPTER_RULES: [string, string[]][] = [
+  ["Nguyên hàm – Tích phân", ["nguyen ham", "tich phan", "dien tich hinh phang", "the tich khoi tron xoay", "int"]],
+  ["Mũ – Logarit", ["logarit", "log", "ln", "ham mu", "phuong trinh mu", "bat phuong trinh mu", "lai suat", "tang truong"]],
+  ["Vectơ và tọa độ Oxyz", ["oxyz", "vecto", "toa do", "mat phang", "duong thang trong khong gian", "mat cau", "tich vo huong", "tich co huong"]],
+  ["Thống kê", ["thong ke", "tan so", "phuong sai", "do lech chuan", "tu phan vi", "trung vi", "mau so lieu", "ghep nhom", "khoang bien thien"]],
+  ["Xác suất", ["xac suat", "bien co", "khong gian mau", "to hop", "chinh hop", "hoan vi", "nhi thuc"]],
+  ["Dãy số – Cấp số", ["cap so cong", "cap so nhan", "day so", "so hang"]],
+  ["Hình học không gian", ["hinh chop", "lang tru", "tu dien", "hinh tru", "hinh non", "hinh cau", "goc giua", "khoang cach", "the tich khoi"]],
+  ["Hàm số và đạo hàm", ["dao ham", "ham so", "cuc tri", "dong bien", "nghich bien", "tiem can", "bang bien thien", "do thi", "gia tri lon nhat", "gia tri nho nhat", "tieptuyen", "tiep tuyen"]],
+];
+
+export function autoTagChapter(text: string): string {
+  const t = ` ${normalizeText(text)} `;
+  let best = "Chưa phân loại";
+  let bestScore = 0;
+  for (const [chapter, keys] of CHAPTER_RULES) {
+    let score = 0;
+    for (const k of keys) if (t.includes(k)) score += k.length > 4 ? 2 : 1;
+    if (score > bestScore) {
+      bestScore = score;
+      best = chapter;
+    }
+  }
+  return best;
+}
+
+export function autoTagLevel(text: string, type: BankQuestionType): string {
+  const t = normalizeText(text);
+  const hard = ["thuc te", "toi uu", "chi phi", "loi nhuan", "doanh thu", "san xuat", "trong thuc tien", "bai toan thuc"];
+  if (hard.some((k) => t.includes(k))) return "Vận dụng cao";
+  const easy = ["dinh nghia", "cong thuc", "tinh dao ham cua", "nguyen ham cua", "gia tri cua", "tap xac dinh"];
+  if (type === "mcq" && easy.some((k) => t.includes(k)) && t.length < 220)
+    return "Nhận biết";
+  if (type === "tf") return "Thông hiểu";
+  if (t.length > 420) return "Vận dụng";
+  return "Thông hiểu";
+}
+
+/** Tách mọi câu mcq/tf/short của một đề thành câu lẻ cho ngân hàng (bỏ tự luận). */
+export function extractQuestions(
+  parts: ExamParts,
+  sourceTitle: string
+): ExtractedQuestion[] {
+  const out: ExtractedQuestion[] = [];
+  const push = (type: BankQuestionType, content: BankContent) => {
+    if (!content || !String((content as { question?: string }).question || "").trim())
+      return;
+    const text = questionText(type, content);
+    out.push({
+      type,
+      content: JSON.parse(JSON.stringify(content)) as BankContent,
+      chapter: autoTagChapter(text),
+      level: autoTagLevel(text, type),
+      sourceTitle,
+      contentHash: contentHash(type, content),
+    });
+  };
+  for (const q of parts?.mcq || []) push("mcq", q);
+  for (const q of parts?.tf || []) push("tf", q);
+  for (const q of parts?.short || []) push("short", q);
+  return out;
+}
+
+export interface MatrixCounts {
+  mcq: number;
+  tf: number;
+  short: number;
+}
+
+export interface MatrixPoolItem {
+  id: number;
+  type: BankQuestionType;
+  chapter: string;
+  level: string;
+  content: BankContent;
+}
+
+export interface MatrixResult {
+  picked: MatrixPoolItem[];
+  shortages: { type: BankQuestionType; need: number; have: number }[];
+}
+
+function shuffled<T>(arr: T[], rng: () => number): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/**
+ * Bốc câu theo ma trận: lọc chương/mức độ (rỗng = tất cả), xáo trộn,
+ * không trùng câu, báo thiếu nếu ngân hàng không đủ.
+ */
+export function pickMatrix(
+  pool: MatrixPoolItem[],
+  counts: MatrixCounts,
+  filters: { chapters?: string[]; levels?: string[] } = {},
+  rng: () => number = Math.random
+): MatrixResult {
+  const chapters = filters.chapters?.filter(Boolean) || [];
+  const levels = filters.levels?.filter(Boolean) || [];
+  const eligible = pool.filter(
+    (q) =>
+      (chapters.length === 0 || chapters.includes(q.chapter)) &&
+      (levels.length === 0 || levels.includes(q.level))
+  );
+  const picked: MatrixPoolItem[] = [];
+  const shortages: MatrixResult["shortages"] = [];
+  const used = new Set<number>();
+  (Object.keys(counts) as BankQuestionType[]).forEach((type) => {
+    const need = Math.max(0, Math.floor(counts[type] || 0));
+    const candidates = shuffled(
+      eligible.filter((q) => q.type === type && !used.has(q.id)),
+      rng
+    );
+    const take = candidates.slice(0, need);
+    take.forEach((q) => used.add(q.id));
+    picked.push(...take);
+    if (take.length < need)
+      shortages.push({ type, need, have: candidates.length });
+  });
+  return { picked, shortages };
+}
+
+/** Ghép câu đã bốc thành ExamParts chuẩn (điểm mặc định Bộ, id mới). */
+export function buildPartsFromPicked(picked: MatrixPoolItem[]): ExamParts {
+  const parts: ExamParts = {
+    mcq: [],
+    tf: [],
+    short: [],
+    essay: [],
+    tfScoring: { mode: "bo" },
+  };
+  for (const item of picked) {
+    const c = JSON.parse(JSON.stringify(item.content)) as BankContent;
+    (c as { id: string }).id = newId();
+    if (item.type === "mcq") {
+      (c as McqQuestion).points = 0.25;
+      parts.mcq.push(c as McqQuestion);
+    } else if (item.type === "tf") {
+      (c as TfQuestion).pointsPerStatement = 0.25;
+      parts.tf.push(c as TfQuestion);
+    } else {
+      (c as ShortQuestion).points = 0.5;
+      parts.short.push(c as ShortQuestion);
+    }
+  }
+  return parts;
+}
