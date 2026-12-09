@@ -27,6 +27,7 @@ interface BankItem {
 interface Stats {
   total: number;
   mine: number;
+  mineShared?: number;
   mcq: number;
   tf: number;
   short: number;
@@ -167,6 +168,48 @@ export default function QuestionsManager() {
         return;
       }
       setNotice(data.message || "Đã tách câu vào ngân hàng.");
+      await load();
+    } catch {
+      setError("Không kết nối được máy chủ.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function shareAll(shared: boolean, filtered: boolean) {
+    const mine = stats?.mine ?? 0;
+    const mineShared = stats?.mineShared ?? 0;
+    const filterDesc = [
+      type ? typeLabel(type) : "",
+      chapter,
+      level,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const msg = filtered
+      ? shared
+        ? `Chia sẻ cho giáo viên mọi câu của thầy khớp bộ lọc (${filterDesc})? Đồng nghiệp sẽ xem và bốc các câu này vào đề của họ được.`
+        : `Bỏ chia sẻ mọi câu của thầy khớp bộ lọc (${filterDesc})? Đồng nghiệp sẽ không còn thấy các câu này.`
+      : shared
+        ? `Chia sẻ tất cả ${mine} câu của thầy cho giáo viên? Hiện đã chia sẻ ${mineShared}/${mine} câu. Đồng nghiệp sẽ xem và bốc mọi câu này vào đề của họ được.`
+        : `Bỏ chia sẻ tất cả câu của thầy? Hiện đang chia sẻ ${mineShared}/${mine} câu. Đồng nghiệp sẽ không còn thấy các câu này.`;
+    if (!confirm(msg)) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/questions/share-all", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          filtered ? { shared, type, chapter, level } : { shared }
+        ),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.error || "Không chia sẻ hàng loạt được.");
+        return;
+      }
+      setNotice(data.message || "Đã cập nhật chia sẻ.");
       await load();
     } catch {
       setError("Không kết nối được máy chủ.");
@@ -316,6 +359,57 @@ export default function QuestionsManager() {
           </div>
         </div>
       )}
+
+      <div className="card">
+        <h2>Chia sẻ ngân hàng cho giáo viên</h2>
+        <p className="muted">
+          Hiện đã chia sẻ {stats?.mineShared ?? 0}/{stats?.mine ?? 0} câu của
+          thầy. Đồng nghiệp xem và bốc câu đã chia sẻ vào đề của họ được;
+          sửa/xóa vẫn chỉ thầy. Chia sẻ từng câu ở nút dưới mỗi câu, hoặc chia
+          sẻ đồng loạt tại đây.
+        </p>
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          <button
+            className="btn btn-primary"
+            disabled={busy || !stats?.mine}
+            onClick={() => shareAll(true, false)}
+          >
+            Chia sẻ tất cả câu của tôi cho giáo viên ({stats?.mine ?? 0} câu)
+          </button>
+          <button
+            className="btn"
+            disabled={busy || !stats?.mineShared}
+            onClick={() => shareAll(false, false)}
+          >
+            Bỏ chia sẻ tất cả
+          </button>
+          {(type || chapter || level) && (
+            <>
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() => shareAll(true, true)}
+              >
+                Chia sẻ câu khớp bộ lọc bên dưới
+              </button>
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() => shareAll(false, true)}
+              >
+                Bỏ chia sẻ câu khớp bộ lọc
+              </button>
+            </>
+          )}
+        </div>
+        {(type || chapter || level) && (
+          <p className="muted" style={{ marginTop: "0.5rem" }}>
+            Bộ lọc đang chọn: {[type ? typeLabel(type) : "", chapter, level]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        )}
+      </div>
 
       <div className="card">
         <h2>Tạo đề theo ma trận</h2>

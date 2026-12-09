@@ -79,13 +79,18 @@ export async function GET(req: Request) {
         .select({
           total: count(),
           mine: sql<number>`count(*) filter (where ${questions.teacherId} = ${session.id})::int`,
+          mineShared: sql<number>`count(*) filter (where ${questions.teacherId} = ${session.id} and ${questions.shared} = true)::int`,
           mcq: sql<number>`count(*) filter (where ${questions.type} = 'mcq')::int`,
           tf: sql<number>`count(*) filter (where ${questions.type} = 'tf')::int`,
           short: sql<number>`count(*) filter (where ${questions.type} = 'short')::int`,
           unclassified: sql<number>`count(*) filter (where ${questions.chapter} = 'Chưa phân loại' or ${questions.level} = 'Chưa phân loại')::int`,
         })
         .from(questions)
-        .where(visible),
+        // Thống kê luôn tính trên của mình + dùng chung, không theo scope lọc,
+        // để số câu của mình / đã chia sẻ không nhảy về 0 khi lọc "chỉ dùng chung".
+        .where(
+          or(eq(questions.teacherId, session.id), eq(questions.shared, true))
+        ),
       db
         .selectDistinct({ chapter: questions.chapter })
         .from(questions)
@@ -94,7 +99,7 @@ export async function GET(req: Request) {
     const total = totalRows[0]?.n ?? 0;
     return NextResponse.json({
       stats: statRows[0] ?? {
-        total: 0, mine: 0, mcq: 0, tf: 0, short: 0, unclassified: 0,
+        total: 0, mine: 0, mineShared: 0, mcq: 0, tf: 0, short: 0, unclassified: 0,
       },
       chapters: chapterRows.map((r) => r.chapter).sort(),
       page,
