@@ -38,7 +38,7 @@ function typeLabel(t: string) {
   return BANK_TYPES.find((x) => x.value === t)?.label || t;
 }
 
-const QuestionPreview = memo(function QuestionPreview({ item }: { item: BankItem }) {
+const QuestionPreview = memo(function QuestionPreview({ item, showAnswers = true, showExplanation = true }: { item: BankItem; showAnswers?: boolean; showExplanation?: boolean }) {
   const c = item.content;
   return (
     <div>
@@ -49,12 +49,12 @@ const QuestionPreview = memo(function QuestionPreview({ item }: { item: BankItem
             <div
               key={i}
               style={{
-                fontWeight: i === (c as McqQuestion).answer ? 700 : 400,
-                color: i === (c as McqQuestion).answer ? "#166534" : undefined,
+                fontWeight: showAnswers && i === (c as McqQuestion).answer ? 700 : 400,
+                color: showAnswers && i === (c as McqQuestion).answer ? "#166534" : undefined,
               }}
             >
               {"ABCD"[i]}. <MathText text={op} />
-              {i === (c as McqQuestion).answer ? " ✓" : ""}
+              {showAnswers && i === (c as McqQuestion).answer ? " ✓" : ""}
             </div>
           ))}
         </div>
@@ -63,18 +63,18 @@ const QuestionPreview = memo(function QuestionPreview({ item }: { item: BankItem
         <div style={{ marginTop: "0.4rem" }}>
           {((c as TfQuestion).statements || []).map((s, i) => (
             <div key={i}>
-              {"abcd"[i]}) <MathText text={s.text} /> —{" "}
-              <strong>{s.answer ? "Đúng" : "Sai"}</strong>
+              {"abcd"[i]}) <MathText text={s.text} />
+              {showAnswers && <> — <strong>{s.answer ? "Đúng" : "Sai"}</strong></>}
             </div>
           ))}
         </div>
       )}
-      {item.type === "short" && (
+      {item.type === "short" && showAnswers && (
         <div style={{ marginTop: "0.4rem" }}>
           Đáp số: <strong>{(c as ShortQuestion).answer}</strong>
         </div>
       )}
-      {c.explanation && (
+      {showExplanation && c.explanation && (
         <details style={{ marginTop: "0.4rem" }}>
           <summary className="muted">Lời giải</summary>
           <MathText text={c.explanation} />
@@ -109,6 +109,9 @@ export default function QuestionsManager() {
   const [matrixLevels, setMatrixLevels] = useState<string[]>([]);
   const [preview, setPreview] = useState<BankItem[]>([]);
   const [warning, setWarning] = useState("");
+  const [showAnswers, setShowAnswers] = useState(true);
+  const [showExplanation, setShowExplanation] = useState(false);
+  const [createdExam, setCreatedExam] = useState<{ id: number; title: string } | null>(null);
 
   useEffect(() => { setPage(1); }, [type, chapter, level, scope, q, page]);
 
@@ -278,6 +281,7 @@ export default function QuestionsManager() {
           levels: matrixLevels,
           durationMinutes: duration,
           preview: previewOnly,
+          pickedIds: !previewOnly && preview.length ? preview.map((x) => x.id) : undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -294,7 +298,7 @@ export default function QuestionsManager() {
             : `Bốc thử đủ ${data.pickedCount} câu. Thầy xem trước rồi bấm "Tạo đề và lưu vào Kho đề thi".`
         );
       } else {
-        setPreview([]);
+        setCreatedExam(data.examId ? { id: data.examId, title: data.title || title } : null);
         setNotice(data.message || "Đã tạo đề theo ma trận.");
       }
     } catch {
@@ -304,6 +308,20 @@ export default function QuestionsManager() {
     }
   }
 
+  async function replacePreview(item: BankItem) {
+    setBusy(true); setError("");
+    try {
+      const res = await fetch("/api/questions/matrix", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chapters: matrixChapters, levels: matrixLevels,
+          replace: { type: item.type, excludeIds: preview.map((x) => x.id) } }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.item) { setError(data?.error || "Không đổi được câu."); return; }
+      setPreview(preview.map((x) => (x.id === item.id ? { ...x, ...data.item } : x)));
+    } catch { setError("Không kết nối được máy chủ."); }
+    finally { setBusy(false); }
+  }
   const chapterOptions = Array.from(new Set([...CHAPTERS, ...chapters]));
 
   return (
@@ -495,22 +513,44 @@ export default function QuestionsManager() {
             {warning}
           </div>
         )}
+        {createdExam && (
+          <div className="alert alert-ok" style={{ marginTop: "0.75rem" }}>
+            Đã tạo đề nháp “{createdExam.title}”.{" "}
+            <Link className="btn btn-sm btn-primary" href={`/admin/exams?exam=${createdExam.id}`}>Xem đề vừa tạo</Link>{" "}
+            <a className="btn btn-sm" href={`/api/exams/${createdExam.id}/export-word`}>Xuất Word</a>{" "}
+            <Link className="btn btn-sm" href="/admin/exams">Vào Kho đề thi</Link>
+          </div>
+        )}
         {preview.length > 0 && (
           <div style={{ marginTop: "1rem" }}>
-            <h3>Xem trước {preview.length} câu đã bốc</h3>
-            {preview.map((item, idx) => (
-              <div
-                key={item.id}
-                style={{ borderTop: "1px solid #e5e7eb", padding: "0.75rem 0" }}
-              >
-                <span className="badge badge-blue">{typeLabel(item.type)}</span>{" "}
-                <span className="badge badge-gray">{item.chapter}</span>{" "}
-                <span className="badge badge-yellow">{item.level}</span>
-                <div style={{ marginTop: "0.4rem" }}>
-                  <strong>Câu {idx + 1}.</strong> <QuestionPreview item={item} />
+            <h3>Xem trước đề: {preview.length} câu đã bốc (đúng các câu này sẽ được lưu)</h3>
+            <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>
+              <label className="checkbox-row"><input type="checkbox" checked={showAnswers} onChange={(e) => setShowAnswers(e.target.checked)} /> Hiện đáp án</label>
+              <label className="checkbox-row"><input type="checkbox" checked={showExplanation} onChange={(e) => setShowExplanation(e.target.checked)} /> Hiện lời giải</label>
+            </div>
+            {BANK_TYPES.map((t, partIdx) => {
+              const partItems = preview.filter((x) => x.type === t.value);
+              if (!partItems.length) return null;
+              return (
+                <div key={t.value}>
+                  <h4>Phần {["I", "II", "III"][partIdx]}. {t.label} ({partItems.length} câu)</h4>
+                  {partItems.map((item, idx) => (
+                    <div key={item.id} style={{ borderTop: "1px solid #e5e7eb", padding: "0.75rem 0" }}>
+                      <span className="badge badge-gray">{item.chapter}</span>{" "}
+                      <span className="badge badge-yellow">{item.level}</span>
+                      <div style={{ marginTop: "0.4rem" }}>
+                        <strong>Câu {idx + 1}.</strong>{" "}
+                        <QuestionPreview item={item} showAnswers={showAnswers} showExplanation={showExplanation} />
+                      </div>
+                      <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.4rem" }}>
+                        <button className="btn btn-sm" disabled={busy} onClick={() => replacePreview(item)}>Đổi câu khác</button>
+                        <button className="btn btn-sm" disabled={busy} onClick={() => setPreview(preview.filter((x) => x.id !== item.id))}>Bỏ câu này</button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

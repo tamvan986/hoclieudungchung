@@ -236,3 +236,25 @@ export function buildPartsFromPicked(picked: MatrixPoolItem[]): ExamParts {
   }
   return parts;
 }
+
+/** Bốc 1 câu thay thế cùng dạng/lọc, không trùng câu đã chọn. */
+export function pickReplacement(
+  pool: MatrixPoolItem[],
+  type: BankQuestionType,
+  excludeIds: number[],
+  filters: { chapters?: string[]; levels?: string[] } = {},
+  rng: () => number = Math.random
+): MatrixPoolItem | null {
+  const chapters = filters.chapters?.filter(Boolean) || [];
+  const levels = filters.levels?.filter(Boolean) || [];
+  const exclude = new Set(excludeIds);
+  const candidates = pool.filter(
+    (q) =>
+      q.type === type &&
+      !exclude.has(q.id) &&
+      (chapters.length === 0 || chapters.includes(q.chapter)) &&
+      (levels.length === 0 || levels.includes(q.level))
+  );
+  if (!candidates.length) return null;
+  return candidates[Math.floor(rng() * candidates.length)];
+}

@@ -86,6 +86,12 @@ export default function ExamsManager() {
     return () => clearTimeout(t);
   }, [load]);
 
+  useEffect(() => {
+    const id = Number(new URLSearchParams(window.location.search).get("exam"));
+    if (id) viewExam({ id } as ExamItem);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function callApi(
     id: number,
     fn: () => Promise<Response>,

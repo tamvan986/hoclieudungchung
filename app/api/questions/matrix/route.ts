@@ -11,6 +11,7 @@ import {
   BANK_TYPES,
   buildPartsFromPicked,
   pickMatrix,
+  pickReplacement,
   type BankQuestionType,
   type MatrixPoolItem,
 } from "@/lib/question-bank";
@@ -58,7 +59,27 @@ export async function POST(req: Request) {
       level: r.level,
       content: r.content,
     }));
-    const { picked, shortages } = pickMatrix(pool, counts, { chapters, levels });
+    if (body?.replace?.type) {
+      const item = pickReplacement(
+        pool,
+        body.replace.type,
+        Array.isArray(body.replace.excludeIds) ? body.replace.excludeIds : [],
+        { chapters, levels }
+      );
+      if (!item)
+        return errorResponse("Không còn câu khác cùng dạng khớp bộ lọc để đổi.", 400);
+      return NextResponse.json({ ok: true, item });
+    }
+    let picked: MatrixPoolItem[];
+    let shortages: { type: BankQuestionType; need: number; have: number }[] = [];
+    if (Array.isArray(body?.pickedIds) && body.pickedIds.length && body?.preview !== true) {
+      const byId = new Map(pool.map((x) => [x.id, x]));
+      picked = body.pickedIds.map((id: number) => byId.get(id)).filter(Boolean);
+      if (picked.length !== body.pickedIds.length)
+        return errorResponse("Có câu trong bản xem trước không còn trong ngân hàng. Hãy bốc thử lại.", 400);
+    } else {
+      ({ picked, shortages } = pickMatrix(pool, counts, { chapters, levels }));
+    }
     const shortageText = shortages
       .map((s) => {
         const label =
