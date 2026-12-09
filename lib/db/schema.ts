@@ -20,6 +20,10 @@ export const teachers = pgTable("teachers", {
   role: varchar("role", { length: 16 }).notNull().default("teacher"),
   geminiApiKey: text("gemini_api_key"),
   isActive: boolean("is_active").notNull().default(true),
+  /** Lượt dùng AI miễn phí còn lại (giáo viên tự đăng ký được 5 lượt). */
+  trialUsesLeft: integer("trial_uses_left").notNull().default(5),
+  /** true = đã được quản trị viên kích hoạt, dùng AI không giới hạn. */
+  isPro: boolean("is_pro").notNull().default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 

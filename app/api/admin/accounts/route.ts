@@ -15,6 +15,8 @@ function toPublicTeacher(t: typeof teachers.$inferSelect) {
     name: t.name,
     role: t.role,
     isActive: t.isActive,
+    isPro: t.isPro,
+    trialUsesLeft: t.trialUsesLeft,
     createdAt: t.createdAt,
   };
 }
@@ -124,6 +126,8 @@ export async function POST(req: NextRequest) {
       name,
       role,
       isActive: true,
+      trialUsesLeft: 5,
+      isPro: role === "admin",
     });
     const [created] = await db
       .select()

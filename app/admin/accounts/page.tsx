@@ -27,6 +27,8 @@ export default async function AdminAccountsPage() {
         name: t.name,
         role: t.role,
         isActive: t.isActive,
+        isPro: t.isPro,
+        trialUsesLeft: t.trialUsesLeft,
         createdAt: t.createdAt.toISOString(),
       }));
     } catch (err) {
@@ -39,8 +41,9 @@ export default async function AdminAccountsPage() {
     <div>
       <h1>Quản lý tài khoản giáo viên</h1>
       <p className="muted">
-        Tạo tài khoản cho giáo viên, đổi mật khẩu, phân quyền, khóa/mở khóa và
-        xóa tài khoản.
+        Tạo tài khoản cho giáo viên, đổi mật khẩu, phân quyền, khóa/mở khóa,
+        kích hoạt dùng AI không giới hạn, cộng lượt dùng thử và xóa tài khoản.
+        Giáo viên tự đăng ký được dùng thử 5 lượt AI miễn phí.
       </p>
       {dbError ? (
         <div className="alert alert-error">{dbError}</div>

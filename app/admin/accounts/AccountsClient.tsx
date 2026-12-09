@@ -9,6 +9,8 @@ export interface PublicTeacher {
   name: string;
   role: string;
   isActive: boolean;
+  isPro: boolean;
+  trialUsesLeft: number;
   createdAt: string;
 }
 
@@ -118,7 +120,13 @@ export default function AccountsClient({
 
   async function handlePatch(
     id: number,
-    patch: { isActive?: boolean; role?: string; password?: string },
+    patch: {
+      isActive?: boolean;
+      role?: string;
+      password?: string;
+      isPro?: boolean;
+      addTrialUses?: number;
+    },
     okText: string
   ) {
     setMessage(null);
@@ -263,6 +271,7 @@ export default function AccountsClient({
                 <th>Tên đăng nhập</th>
                 <th>Họ tên</th>
                 <th>Quyền</th>
+                <th>Dùng thử AI</th>
                 <th>Trạng thái</th>
                 <th>Ngày tạo</th>
                 <th>Thao tác</th>
@@ -307,6 +316,19 @@ export default function AccountsClient({
                       </select>
                     </td>
                     <td>
+                      {t.role === "admin" || t.isPro ? (
+                        <span className="badge badge-green">
+                          Đã kích hoạt — không giới hạn
+                        </span>
+                      ) : (
+                        <span
+                          className={`badge ${t.trialUsesLeft > 0 ? "badge-blue" : "badge-gray"}`}
+                        >
+                          Dùng thử: còn {t.trialUsesLeft}/5 lượt
+                        </span>
+                      )}
+                    </td>
+                    <td>
                       {t.isActive ? (
                         <span className="badge badge-green">Đang hoạt động</span>
                       ) : (
@@ -322,6 +344,48 @@ export default function AccountsClient({
                           flexWrap: "wrap",
                         }}
                       >
+                        {t.role !== "admin" && (
+                          <>
+                            <button
+                              className={`btn btn-sm ${t.isPro ? "" : "btn-success"}`}
+                              type="button"
+                              disabled={busy}
+                              title={
+                                t.isPro
+                                  ? "Bỏ kích hoạt, quay lại dùng thử theo lượt còn lại"
+                                  : "Kích hoạt dùng AI không giới hạn"
+                              }
+                              onClick={() =>
+                                handlePatch(
+                                  t.id,
+                                  { isPro: !t.isPro },
+                                  t.isPro
+                                    ? `Đã bỏ kích hoạt tài khoản "${t.username}".`
+                                    : `Đã kích hoạt không giới hạn cho "${t.username}".`
+                                )
+                              }
+                            >
+                              {t.isPro ? "Bỏ kích hoạt" : "Kích hoạt"}
+                            </button>
+                            {!t.isPro && (
+                              <button
+                                className="btn btn-sm"
+                                type="button"
+                                disabled={busy}
+                                title="Cộng thêm 5 lượt dùng thử AI"
+                                onClick={() =>
+                                  handlePatch(
+                                    t.id,
+                                    { addTrialUses: 5 },
+                                    `Đã cộng 5 lượt dùng thử cho "${t.username}".`
+                                  )
+                                }
+                              >
+                                Cộng 5 lượt
+                              </button>
+                            )}
+                          </>
+                        )}
                         <button
                           className="btn btn-sm"
                           type="button"

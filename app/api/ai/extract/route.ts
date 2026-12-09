@@ -11,6 +11,7 @@ import {
   normalizeExamParts,
 } from "../../../../lib/gemini";
 import { PROMPT_EXTRACT } from "../../../../lib/ai-prompts";
+import { checkAiTrial, consumeAiUse } from "../../../../lib/trial";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -28,6 +29,8 @@ export async function POST(req: Request) {
   }
 
   const form = await req.formData().catch(() => null);
+  const trialBlock = await checkAiTrial(session.id);
+  if (trialBlock) return trialBlock;
   if (!form) {
     return NextResponse.json(
       { error: "Dữ liệu gửi lên không hợp lệ." },
@@ -176,5 +179,6 @@ export async function POST(req: Request) {
       ? parsed.grade.trim()
       : undefined;
 
-  return NextResponse.json({ title, subject, grade, parts });
+  const trialUsesLeft = await consumeAiUse(session.id);
+  return NextResponse.json({ title, subject, grade, parts, trialUsesLeft });
 }

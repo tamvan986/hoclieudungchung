@@ -9,21 +9,23 @@ import RegisterForm from "./RegisterForm";
 export const dynamic = "force-dynamic";
 
 /**
- * Trang tạo tài khoản quản trị đầu tiên.
- * Đã có teacher trong DB thì chuyển về /login; đã đăng nhập thì về trang chủ.
+ * Trang đăng ký tài khoản giáo viên.
+ * Tài khoản đầu tiên là quản trị viên; sau đó giáo viên tự đăng ký dùng thử
+ * 5 lượt AI miễn phí. Đã đăng nhập thì về trang chủ.
  */
 export default async function RegisterPage() {
   const session = await getSession();
   if (session) redirect("/");
 
   let dbError = false;
+  let isFirst = false;
   if (!isDbConfigured()) {
     dbError = true;
   } else {
     try {
       const db = getDb();
       const [{ n }] = await db.select({ n: count() }).from(teachers);
-      if (n > 0) redirect("/login");
+      isFirst = n === 0;
     } catch {
       dbError = true;
     }
@@ -31,11 +33,11 @@ export default async function RegisterPage() {
 
   return (
     <div style={{ maxWidth: 480, margin: "0 auto" }}>
-      <h1>Tạo tài khoản quản trị đầu tiên</h1>
+      <h1>{isFirst ? "Tạo tài khoản quản trị đầu tiên" : "Đăng ký tài khoản giáo viên"}</h1>
       <p className="muted">
-        Tài khoản này có quyền quản trị toàn bộ hệ thống: tạo tài khoản giáo
-        viên, quản lý lớp, đề thi và phòng thi. Chỉ tạo được khi hệ thống chưa
-        có tài khoản nào.
+        {isFirst
+          ? "Tài khoản này có quyền quản trị toàn bộ hệ thống: tạo tài khoản giáo viên, quản lý lớp, đề thi và phòng thi."
+          : "Đăng ký miễn phí, dùng thử 5 lượt tính năng AI (bóc tách đề, sinh đề, đề tương tự, chấm tự luận). Hết lượt, liên hệ quản trị viên để được kích hoạt dùng không giới hạn. Mỗi giáo viên tự nhập khóa Gemini của mình trong trang Cài đặt."}
       </p>
 
       {dbError && (
@@ -47,7 +49,7 @@ export default async function RegisterPage() {
       )}
 
       <div className="card">
-        <RegisterForm />
+        <RegisterForm isFirst={isFirst} />
       </div>
 
       <p>

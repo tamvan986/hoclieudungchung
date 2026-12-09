@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-/** Form tạo tài khoản quản trị đầu tiên — POST tới /api/auth/register. */
-export default function RegisterForm() {
+/** Form đăng ký tài khoản giáo viên — POST tới /api/auth/register. */
+export default function RegisterForm({ isFirst = false }: { isFirst?: boolean }) {
   const router = useRouter();
   const [username, setUsername] = useState("");
   const [name, setName] = useState("");
@@ -122,7 +122,7 @@ export default function RegisterForm() {
           disabled={loading}
           style={{ width: "100%" }}
         >
-          {loading ? "Đang tạo tài khoản…" : "Tạo tài khoản quản trị"}
+          {loading ? "Đang tạo tài khoản…" : isFirst ? "Tạo tài khoản quản trị" : "Đăng ký dùng thử 5 lượt miễn phí"}
         </button>
       </p>
     </form>

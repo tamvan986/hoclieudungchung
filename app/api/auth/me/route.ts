@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
+import { getTrialState } from "@/lib/trial";
 
 export const dynamic = "force-dynamic";
 
@@ -12,5 +13,13 @@ export async function GET() {
       { status: 401 }
     );
   }
-  return NextResponse.json({ ok: true, teacher: session });
+  const trial = await getTrialState(session.id);
+  return NextResponse.json({
+    ok: true,
+    teacher: {
+      ...session,
+      isPro: trial?.isPro ?? session.role === "admin",
+      trialUsesLeft: trial?.trialUsesLeft ?? null,
+    },
+  });
 }

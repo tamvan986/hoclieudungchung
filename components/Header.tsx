@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { getSession } from "@/lib/auth";
+import { getTrialState, trialBadgeText } from "@/lib/trial";
 
 export default async function Header() {
   const session = await getSession();
+  const trial = session ? await getTrialState(session.id) : null;
   return (
     <header className="site-header">
       <div className="site-header-inner">
@@ -37,6 +39,13 @@ export default async function Header() {
                 Kiểm tra &amp; Chấm tự luận AI — {session.name},{" "}
                 {session.role === "admin" ? "Quản trị viên" : "Giáo viên"}
               </span>
+              {trial && (
+                <span
+                  className={`badge ${trial.isPro || trial.role === "admin" ? "badge-green" : trial.trialUsesLeft > 0 ? "badge-blue" : "badge-gray"}`}
+                >
+                  {trialBadgeText(trial)}
+                </span>
+              )}
               <form action="/api/auth/logout" method="post">
                 <button className="btn btn-sm" type="submit">
                   Đăng xuất

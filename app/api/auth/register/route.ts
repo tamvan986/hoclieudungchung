@@ -9,8 +9,9 @@ export const dynamic = "force-dynamic";
 
 /**
  * POST /api/auth/register — { username, password, name }
- * CHỈ tạo được tài khoản quản trị đầu tiên khi trong DB chưa có teacher nào.
- * Khi đã có teacher thì trả 403 (tài khoản mới do admin tạo ở /admin/accounts).
+ * Giáo viên tự đăng ký (giống SimilarExam Studio): tài khoản đầu tiên là
+ * quản trị viên + đã kích hoạt; các tài khoản sau là giáo viên dùng thử
+ * 5 lượt AI miễn phí, quản trị viên kích hoạt ở /admin/accounts.
  */
 export async function POST(req: NextRequest) {
   let body: { username?: unknown; password?: unknown; name?: unknown };
@@ -55,26 +56,30 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const [{ n }] = await db
-      .select({ n: count() })
-      .from(teachers);
-    if (n > 0) {
+    const existing = await db
+      .select({ id: teachers.id })
+      .from(teachers)
+      .where(eq(teachers.username, username))
+      .limit(1);
+    if (existing.length > 0) {
       return NextResponse.json(
-        {
-          error:
-            "Hệ thống đã có tài khoản. Tài khoản mới chỉ được tạo bởi quản trị viên.",
-        },
-        { status: 403 }
+        { error: "Tên đăng nhập này đã tồn tại. Vui lòng chọn tên khác." },
+        { status: 409 }
       );
     }
+
+    const [{ n }] = await db.select({ n: count() }).from(teachers);
+    const isFirst = n === 0;
 
     const passwordHash = await hashPassword(password);
     await db.insert(teachers).values({
       username,
       passwordHash,
       name,
-      role: "admin",
+      role: isFirst ? "admin" : "teacher",
       isActive: true,
+      trialUsesLeft: 5,
+      isPro: isFirst,
     });
     const [created] = await db
       .select()
@@ -91,8 +96,10 @@ export async function POST(req: NextRequest) {
               username: created.username,
               name: created.name,
               role: created.role,
+              trialUsesLeft: created.trialUsesLeft,
+              isPro: created.isPro,
             }
-          : { username, name, role: "admin" },
+          : { username, name, role: isFirst ? "admin" : "teacher" },
       },
       { status: 201 }
     );

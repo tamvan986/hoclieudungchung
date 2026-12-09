@@ -6,6 +6,7 @@ import { getDb } from "../../../../lib/db";
 import { exams } from "../../../../lib/db/schema";
 import { callGemini, extractJson, getGeminiKeyForTeacher, normalizeExamParts } from "../../../../lib/gemini";
 import { PROMPT_SIMILAR } from "../../../../lib/ai-prompts";
+import { checkAiTrial, consumeAiUse } from "../../../../lib/trial";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export async function POST(req: Request) {
@@ -14,6 +15,8 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as { examId?: unknown } | null;
   const examId = Number(body?.examId);
   if (!Number.isInteger(examId)) return NextResponse.json({ error: "Thiếu examId." }, { status: 400 });
+  const trialBlock = await checkAiTrial(session.id);
+  if (trialBlock) return trialBlock;
   const apiKey = await getGeminiKeyForTeacher(session.id);
   if (!apiKey) return NextResponse.json({ error: "Chưa cấu hình Gemini API Key. Vào Cài đặt để nhập key." }, { status: 503 });
   const db = getDb();
@@ -31,7 +34,8 @@ export async function POST(req: Request) {
       subject: src.subject, grade: src.grade, durationMinutes: src.durationMinutes,
       totalPoints: src.totalPoints, status: "draft", parts,
     }).returning({ id: exams.id, title: exams.title });
-    return NextResponse.json({ ok: true, exam: created });
+    const trialUsesLeft = await consumeAiUse(session.id);
+    return NextResponse.json({ ok: true, exam: created, trialUsesLeft });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "Lỗi sinh đề tương tự." }, { status: 502 });
   }

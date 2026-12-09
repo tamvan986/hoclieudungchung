@@ -15,6 +15,8 @@ function toPublicTeacher(t: typeof teachers.$inferSelect) {
     name: t.name,
     role: t.role,
     isActive: t.isActive,
+    isPro: t.isPro,
+    trialUsesLeft: t.trialUsesLeft,
     createdAt: t.createdAt,
   };
 }
@@ -34,8 +36,10 @@ async function countAdmins(db: ReturnType<typeof getDb>): Promise<number> {
 }
 
 /**
- * PATCH /api/admin/accounts/[id] — đổi isActive, role, password (chỉ admin).
- * Body: { isActive?: boolean, role?: "teacher" | "admin", password?: string }
+ * PATCH /api/admin/accounts/[id] — đổi isActive, role, password, kích hoạt
+ * dùng AI không giới hạn (isPro), cộng lượt dùng thử (addTrialUses) (chỉ admin).
+ * Body: { isActive?: boolean, role?: "teacher" | "admin", password?: string,
+ *         isPro?: boolean, addTrialUses?: number }
  * Chặn: vô hiệu hóa chính mình, hạ quyền chính mình, hạ quyền admin cuối cùng.
  */
 export async function PATCH(
@@ -54,7 +58,13 @@ export async function PATCH(
     );
   }
 
-  let body: { isActive?: unknown; role?: unknown; password?: unknown };
+  let body: {
+    isActive?: unknown;
+    role?: unknown;
+    password?: unknown;
+    isPro?: unknown;
+    addTrialUses?: unknown;
+  };
   try {
     body = await req.json();
   } catch {
@@ -78,7 +88,19 @@ export async function PATCH(
     }
     updates.passwordHash = await hashPassword(body.password);
   }
-  if (Object.keys(updates).length === 0) {
+  if (typeof body.isPro === "boolean") updates.isPro = body.isPro;
+  let addUses = 0;
+  if (body.addTrialUses !== undefined) {
+    const n = Number(body.addTrialUses);
+    if (!Number.isInteger(n) || n <= 0 || n > 1000) {
+      return NextResponse.json(
+        { error: "Số lượt cộng thêm phải là số nguyên từ 1 đến 1000." },
+        { status: 400 }
+      );
+    }
+    addUses = n;
+  }
+  if (Object.keys(updates).length === 0 && addUses === 0) {
     return NextResponse.json(
       { error: "Không có thay đổi nào để cập nhật." },
       { status: 400 }
@@ -128,6 +150,12 @@ export async function PATCH(
         );
       }
     }
+
+    if (addUses > 0) {
+      updates.trialUsesLeft = target.trialUsesLeft + addUses;
+    }
+    // Nâng lên admin thì tự kích hoạt không giới hạn.
+    if (updates.role === "admin") updates.isPro = true;
 
     await db
       .update(teachers)

@@ -28,8 +28,8 @@ export default async function LoginPage({
     ? (ERROR_MESSAGES[params.error] ?? "Đã xảy ra lỗi, vui lòng thử lại.")
     : null;
 
-  // Hiện link tạo tài khoản quản trị đầu tiên khi DB chưa có teacher nào.
-  let showRegisterLink = false;
+  // Link đăng ký: tài khoản đầu tiên là quản trị, sau đó dùng thử 5 lượt.
+  let isFirst = false;
   let dbError = false;
   if (!isDbConfigured()) {
     dbError = true;
@@ -37,7 +37,7 @@ export default async function LoginPage({
     try {
       const db = getDb();
       const [{ n }] = await db.select({ n: count() }).from(teachers);
-      showRegisterLink = n === 0;
+      isFirst = n === 0;
     } catch {
       dbError = true;
     }
@@ -52,8 +52,7 @@ export default async function LoginPage({
 
       {params.registered === "1" && (
         <div className="alert alert-ok">
-          Tạo tài khoản quản trị thành công. Hãy đăng nhập bằng tài khoản vừa
-          tạo.
+          Đăng ký thành công. Hãy đăng nhập bằng tài khoản vừa tạo.
         </div>
       )}
       {dbError && (
@@ -71,12 +70,21 @@ export default async function LoginPage({
       <p>
         <Link href="/">← Quay lại Trang chủ</Link>
       </p>
-      {showRegisterLink && (
-        <p className="alert alert-info">
-          Hệ thống chưa có tài khoản nào.{" "}
-          <Link href="/register">Tạo tài khoản quản trị đầu tiên</Link>
-        </p>
-      )}
+      <p className="alert alert-info">
+        {isFirst ? (
+          <>
+            Hệ thống chưa có tài khoản nào.{" "}
+            <Link href="/register">Tạo tài khoản quản trị đầu tiên</Link>
+          </>
+        ) : (
+          <>
+            Chưa có tài khoản?{" "}
+            <Link href="/register">
+              Đăng ký tài khoản giáo viên — dùng thử 5 lượt AI miễn phí
+            </Link>
+          </>
+        )}
+      </p>
     </div>
   );
 }

@@ -13,6 +13,7 @@ import {
 } from "../../../../lib/gemini";
 import { PROMPT_GENERATE } from "../../../../lib/ai-prompts";
 import type { ExamParts } from "../../../../lib/exam-types";
+import { checkAiTrial, consumeAiUse } from "../../../../lib/trial";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -33,6 +34,9 @@ export async function POST(req: Request) {
       { status: 401 }
     );
   }
+
+  const trialBlock = await checkAiTrial(session.id);
+  if (trialBlock) return trialBlock;
 
   const body = (await req.json().catch(() => null)) as Record<
     string,
@@ -144,5 +148,6 @@ export async function POST(req: Request) {
       ? parsed.title.trim()
       : `Đề ${subject} ${grade} — ${difficulty}`;
 
-  return NextResponse.json({ title, parts });
+  const trialUsesLeft = await consumeAiUse(session.id);
+  return NextResponse.json({ title, parts, trialUsesLeft });
 }

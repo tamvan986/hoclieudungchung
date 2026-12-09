@@ -5,6 +5,7 @@ import { getDb, isDbConfigured } from "@/lib/db";
 import { classes, exams, rooms, students, submissions, teachers } from "@/lib/db/schema";
 import GeminiKeyForm from "@/components/GeminiKeyForm";
 import PinEntry from "@/components/PinEntry";
+import { trialBadgeText, type TrialState } from "@/lib/trial";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,9 @@ export default async function HomePage() {
             <Link href="/login" className="btn btn-primary">
               Đăng nhập giáo viên
             </Link>
+            <Link href="/register" className="btn">
+              Đăng ký dùng thử 5 lượt AI miễn phí
+            </Link>
             <a href="#phong-thi" className="btn">
               Vào lớp thi bằng mã PIN
             </a>
@@ -51,6 +55,7 @@ export default async function HomePage() {
 
   // ---------- Đã đăng nhập: dashboard giáo viên ----------
   let hasKey = false;
+  let trial: TrialState | null = null;
   let stats = { classCount: 0, studentCount: 0, examCount: 0, submissionCount: 0 };
   let dbError = "";
   if (!isDbConfigured()) {
@@ -61,7 +66,12 @@ export default async function HomePage() {
       const db = getDb();
       const [keyRows, myClasses, myExams] = await Promise.all([
         db
-          .select({ geminiApiKey: teachers.geminiApiKey })
+          .select({
+            geminiApiKey: teachers.geminiApiKey,
+            role: teachers.role,
+            isPro: teachers.isPro,
+            trialUsesLeft: teachers.trialUsesLeft,
+          })
           .from(teachers)
           .where(eq(teachers.id, session.id))
           .limit(1),
@@ -69,6 +79,13 @@ export default async function HomePage() {
         db.select().from(exams).where(eq(exams.teacherId, session.id)),
       ]);
       hasKey = Boolean(keyRows[0]?.geminiApiKey);
+      if (keyRows[0]) {
+        trial = {
+          role: keyRows[0].role,
+          isPro: keyRows[0].isPro,
+          trialUsesLeft: keyRows[0].trialUsesLeft,
+        };
+      }
       const classIds = new Set(myClasses.map((c) => c.id));
       const examIds = new Set(myExams.map((e) => e.id));
       const [allStudents, myRooms] = await Promise.all([
@@ -100,6 +117,22 @@ export default async function HomePage() {
       <p className="muted">
         Trang quản trị giáo viên — tạo đề bằng AI, giao đề cho lớp và theo dõi kết quả.
       </p>
+      {trial && (
+        <p>
+          <span
+            className={`badge ${trial.isPro || trial.role === "admin" ? "badge-green" : trial.trialUsesLeft > 0 ? "badge-blue" : "badge-gray"}`}
+          >
+            {trialBadgeText(trial)}
+          </span>
+          {!trial.isPro && trial.role !== "admin" && trial.trialUsesLeft <= 0 && (
+            <span className="muted">
+              {" "}
+              Hết lượt dùng thử AI — liên hệ quản trị viên để được kích hoạt.
+              Các chức năng không dùng AI vẫn dùng bình thường.
+            </span>
+          )}
+        </p>
+      )}
       {dbError && <div className="alert alert-error">{dbError}</div>}
 
       <section className="card">

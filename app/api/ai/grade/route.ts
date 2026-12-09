@@ -17,6 +17,7 @@ import {
 import { PROMPT_GRADE } from "../../../../lib/ai-prompts";
 import { scoreSubmission } from "../../../../lib/scoring";
 import type { EssayScores, StudentAnswers } from "../../../../lib/exam-types";
+import { checkAiTrial, consumeAiUse } from "../../../../lib/trial";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -29,6 +30,9 @@ export async function POST(req: Request) {
       { status: 401 }
     );
   }
+
+  const trialBlock = await checkAiTrial(session.id);
+  if (trialBlock) return trialBlock;
 
   const body = (await req.json().catch(() => null)) as Record<
     string,
@@ -190,5 +194,6 @@ export async function POST(req: Request) {
     .set({ essayScores, totalScore: String(totalScore) })
     .where(eq(submissions.id, submissionId));
 
-  return NextResponse.json({ score, maxScore, comment, totalScore });
+  const trialUsesLeft = await consumeAiUse(session.id);
+  return NextResponse.json({ score, maxScore, comment, totalScore, trialUsesLeft });
 }
