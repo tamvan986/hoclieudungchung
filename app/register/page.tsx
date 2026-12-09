@@ -33,7 +33,7 @@ export default async function RegisterPage() {
   }
 
   return (
-    <div style={{ maxWidth: 480, margin: "0 auto" }}>
+    <div className="auth-wrap">
       <h1>{isFirst ? "Tạo tài khoản quản trị đầu tiên" : "Đăng ký tài khoản giáo viên"}</h1>
       <p className="muted">
         {isFirst
@@ -49,7 +49,7 @@ export default async function RegisterPage() {
         </div>
       )}
 
-      <div className="card">
+      <div className="card auth-card">
         <RegisterForm isFirst={isFirst} />
         <GoogleButton />
       </div>

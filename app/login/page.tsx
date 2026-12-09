@@ -47,7 +47,7 @@ export default async function LoginPage({
   }
 
   return (
-    <div style={{ maxWidth: 480, margin: "0 auto" }}>
+    <div className="auth-wrap">
       <h1>Đăng nhập khu vực Giáo viên</h1>
       <p className="muted">
         Dành cho giáo viên quản lý lớp, đề thi và phòng thi trực tuyến.
@@ -66,7 +66,7 @@ export default async function LoginPage({
         </div>
       )}
 
-      <div className="card">
+      <div className="card auth-card">
         <LoginForm initialError={errorMsg} />
         <GoogleButton />
       </div>

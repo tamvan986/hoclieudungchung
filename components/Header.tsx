@@ -1,44 +1,80 @@
 import Link from "next/link";
 import { getSession } from "@/lib/auth";
 import { getTrialState, trialBadgeText } from "@/lib/trial";
+import HeaderNav, { type NavGroup, type NavItem } from "@/components/HeaderNav";
 
 export default async function Header() {
   const session = await getSession();
   const trial = session ? await getTrialState(session.id) : null;
+
+  const publicItems: NavItem[] = [
+    { href: "/", label: "Trang chủ", icon: "🏠" },
+    { href: "/hoc-lieu", label: "Kho học liệu", icon: "📚" },
+    { href: "/thi", label: "Vào lớp thi", icon: "🔑" },
+    { href: "/thi-thu", label: "Thi thử", icon: "⏱️" },
+  ];
+  const groups: NavGroup[] = session
+    ? [
+        {
+          label: "Đề & Ngân hàng",
+          items: [
+            { href: "/admin/exams/create", label: "Tạo đề AI", icon: "🤖" },
+            { href: "/admin/exams", label: "Kho đề thi", icon: "🗂️" },
+            { href: "/admin/questions", label: "Ngân hàng câu hỏi", icon: "❓" },
+            { href: "/admin/mock-exams", label: "Đề thi thử", icon: "📝" },
+          ],
+        },
+        {
+          label: "Lớp & Phòng thi",
+          items: [
+            { href: "/admin/classes", label: "Lớp & Học sinh", icon: "👥" },
+            { href: "/admin/exams/assign", label: "Giao đề & Phòng thi", icon: "🚪" },
+            { href: "/admin/results", label: "Kết quả & Chấm điểm", icon: "✅" },
+          ],
+        },
+        {
+          label: "Học liệu",
+          items: [{ href: "/admin/materials", label: "Học liệu của tôi", icon: "📂" }],
+        },
+        ...(session.role === "admin"
+          ? [
+              {
+                label: "Quản lý",
+                items: [
+                  { href: "/admin/accounts", label: "Quản lý tài khoản", icon: "🛡️" },
+                ],
+              },
+            ]
+          : []),
+      ]
+    : [];
+
+  const initial = (session?.name ?? "?").trim().charAt(0).toUpperCase() || "?";
+
   return (
     <header className="site-header">
       <div className="site-header-inner">
         <Link href="/" className="brand">
-          📝 Kho Đề Thầy Tâm
+          <span className="brand-mark">📝</span>
+          <span>
+            Kho Đề Thầy Tâm
+            <small>Kiểm tra &amp; Chấm tự luận AI</small>
+          </span>
         </Link>
-        <nav className="main-nav">
-          <Link href="/">Trang chủ</Link>
-          <Link href="/hoc-lieu">Kho học liệu</Link>
-          <Link href="/thi">Vào lớp thi</Link>
-          <Link href="/thi-thu">Thi thử</Link>
-          {session && (
-            <>
-              <Link href="/admin/classes">Lớp &amp; Học sinh</Link>
-              <Link href="/admin/exams/create">Tạo đề AI</Link>
-              <Link href="/admin/exams">Kho đề thi</Link>
-              <Link href="/admin/questions">Ngân hàng câu hỏi</Link>
-              <Link href="/admin/materials">Học liệu của tôi</Link>
-              <Link href="/admin/mock-exams">Đề thi thử</Link>
-              <Link href="/admin/exams/assign">Giao đề &amp; Phòng thi</Link>
-              <Link href="/admin/results">Kết quả &amp; Chấm điểm</Link>
-              {session.role === "admin" && (
-                <Link href="/admin/accounts">Quản lý tài khoản</Link>
-              )}
-            </>
-          )}
-        </nav>
+        <HeaderNav publicItems={publicItems} groups={groups} />
         <div className="header-user">
           {session ? (
             <>
-              <span>
-                Kiểm tra &amp; Chấm tự luận AI — {session.name},{" "}
-                {session.role === "admin" ? "Quản trị viên" : "Giáo viên"}
-              </span>
+              <div className="user-chip">
+                <span className="user-ava">{initial}</span>
+                <span className="user-meta">
+                  <span className="nm">{session.name}</span>
+                  <br />
+                  <span className="rl">
+                    {session.role === "admin" ? "Quản trị viên" : "Giáo viên"}
+                  </span>
+                </span>
+              </div>
               {trial && (
                 <span
                   className={`badge ${trial.isPro || trial.role === "admin" ? "badge-green" : trial.trialUsesLeft > 0 ? "badge-blue" : "badge-gray"}`}

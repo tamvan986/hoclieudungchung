@@ -23,14 +23,15 @@ export default async function HomePage() {
   if (!session) {
     return (
       <div>
-        <section className="card" style={{ textAlign: "center", padding: "2rem 1.5rem" }}>
+        <section className="hero">
+          <span className="hero-badge">📝 Kho Đề Thầy Tâm</span>
           <h1>Hệ thống Kiểm tra &amp; Chấm tự luận AI</h1>
-          <p style={{ maxWidth: "640px", margin: "0.5rem auto" }}>
+          <p>
             Số hóa đề thi Toán từ PDF, Ảnh, Word bằng AI; tổ chức phòng thi trực
             tuyến cho học sinh và chấm tự luận tự động — theo đúng cấu trúc 4 phần
             của Bộ GD&amp;ĐT.
           </p>
-          <div style={{ marginTop: "1rem", display: "flex", gap: "0.5rem", justifyContent: "center", flexWrap: "wrap" }}>
+          <div className="hero-actions">
             <Link href="/login" className="btn btn-primary">
               Đăng nhập giáo viên
             </Link>
@@ -114,10 +115,14 @@ export default async function HomePage() {
 
   return (
     <div>
-      <h1>Xin chào, {session.name}</h1>
-      <p className="muted">
-        Trang quản trị giáo viên — tạo đề bằng AI, giao đề cho lớp và theo dõi kết quả.
-      </p>
+      <div className="dash-head">
+        <div>
+          <h1>Xin chào, {session.name} 👋</h1>
+          <p className="muted">
+            Trang quản trị giáo viên — tạo đề bằng AI, giao đề cho lớp và theo dõi kết quả.
+          </p>
+        </div>
+      </div>
       {trial && (
         <p>
           <span
@@ -152,45 +157,63 @@ export default async function HomePage() {
 
       <div className="stat-grid">
         <div className="stat-card">
+          <span className="ico">👥</span>
+          <div>
           <div className="num">{stats.classCount}</div>
           <div className="lbl">Lớp học</div>
+          </div>
         </div>
         <div className="stat-card">
+          <span className="ico">🎓</span>
+          <div>
           <div className="num">{stats.studentCount}</div>
           <div className="lbl">Học sinh</div>
+          </div>
         </div>
         <div className="stat-card">
+          <span className="ico">🗂️</span>
+          <div>
           <div className="num">{stats.examCount}</div>
           <div className="lbl">Đề thi đã tạo</div>
+          </div>
         </div>
         <div className="stat-card">
+          <span className="ico">✅</span>
+          <div>
           <div className="num">{stats.submissionCount}</div>
           <div className="lbl">Lượt nộp bài</div>
+          </div>
         </div>
       </div>
 
       <div className="func-grid">
         <Link href="/admin/exams/create" className="func-card">
+          <span className="ico">🤖</span>
           <div className="t">Tạo đề thi bằng AI</div>
           <div className="d">Bóc tách đề từ PDF/Ảnh/Word hoặc sinh đề theo mô tả, ma trận.</div>
         </Link>
         <Link href="/admin/exams" className="func-card">
+          <span className="ico">🗂️</span>
           <div className="t">Kho đề thi</div>
           <div className="d">Xem, sửa, nhân bản và xuất bản các đề thi đã tạo.</div>
         </Link>
         <Link href="/admin/exams/assign" className="func-card">
+          <span className="ico">🚪</span>
           <div className="t">Giao đề &amp; Phòng thi</div>
           <div className="d">Chọn đề, chọn lớp, cài đặt thời gian; học sinh vào bằng mã PIN của lớp.</div>
         </Link>
         <Link href="/admin/materials" className="func-card">
+          <span className="ico">📂</span>
           <div className="t">Kho học liệu</div>
           <div className="d">Tải tài liệu Word/PDF lên kho, học sinh xem và tải ở trang /hoc-lieu.</div>
         </Link>
         <Link href="/admin/mock-exams" className="func-card">
+          <span className="ico">📝</span>
           <div className="t">Đề thi thử</div>
           <div className="d">Mở đề cho học sinh tự luyện tính giờ, chấm tự động, bảng xếp hạng.</div>
         </Link>
         <Link href="/admin/results" className="func-card">
+          <span className="ico">✅</span>
           <div className="t">Kết quả &amp; Chấm điểm</div>
           <div className="d">Xem bài nộp, chấm tự luận bằng AI và xuất kết quả.</div>
         </Link>
