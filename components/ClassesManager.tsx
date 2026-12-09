@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import * as XLSX from "xlsx";
 
 interface ClassItem {
   id: number;
@@ -273,6 +272,7 @@ export default function ClassesManager() {
           setPreviewNames(names);
         }
       } else if (ext === "xlsx" || ext === "xls") {
+        const XLSX = await import("xlsx");
         const buf = await f.arrayBuffer();
         const wb = XLSX.read(buf, { type: "array" });
         const ws = wb.Sheets[wb.SheetNames[0]];
@@ -560,7 +560,8 @@ export default function ClassesManager() {
                 type="button"
                 className="btn"
                 style={{ flex: "0 0 auto" }}
-                onClick={() => {
+                onClick={async () => {
+                  const XLSX = await import("xlsx");
                   const ws = XLSX.utils.aoa_to_sheet([
                     ["STT", "Họ và tên", "Lớp"],
                     [1, "Nguyễn Văn An", selected?.name ?? "12A3"],

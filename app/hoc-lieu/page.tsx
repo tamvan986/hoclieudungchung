@@ -12,13 +12,12 @@ async function getPublicMaterials(): Promise<PublicMaterial[]> {
   try {
     const db = getDb();
     const rows = await db
-      .select()
+      .select({ m: materials, teacherName: teachers.name })
       .from(materials)
+      .leftJoin(teachers, eq(teachers.id, materials.teacherId))
       .where(eq(materials.visibility, "public"))
       .orderBy(desc(materials.createdAt));
-    const teacherRows = await db.select().from(teachers);
-    const nameById = new Map(teacherRows.map((t) => [t.id, t.name]));
-    return rows.map((m) => ({
+    return rows.map(({ m, teacherName }) => ({
       id: m.id,
       title: m.title,
       description: m.description,
@@ -27,7 +26,7 @@ async function getPublicMaterials(): Promise<PublicMaterial[]> {
       fileName: m.fileName,
       fileSize: m.fileSize,
       blobUrl: m.blobUrl,
-      teacherName: nameById.get(m.teacherId) ?? "Giáo viên",
+      teacherName: teacherName ?? "Giáo viên",
       createdAt: m.createdAt.toISOString(),
     }));
   } catch {

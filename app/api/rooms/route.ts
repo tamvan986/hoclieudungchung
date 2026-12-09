@@ -40,21 +40,15 @@ function roomJson(
  * Trả kèm tên đề + tên lớp.
  */
 async function listTeacherRooms(db: Db, teacherId: number) {
-  const allRooms = await db.select().from(rooms).orderBy(desc(rooms.createdAt));
-  const myExams = await db
-    .select()
-    .from(exams)
-    .where(eq(exams.teacherId, teacherId));
-  const examById = new Map(myExams.map((e) => [e.id, e]));
-  const myRooms = allRooms.filter((r) => examById.has(r.examId));
-  const allClasses = await db.select().from(classes);
-  const classById = new Map(allClasses.map((c) => [c.id, c]));
-  return myRooms.map((r) =>
-    roomJson(
-      r,
-      examById.get(r.examId)?.title ?? "(đề đã xóa)",
-      classById.get(r.classId)?.name ?? "(lớp đã xóa)"
-    )
+  const rows = await db
+    .select({ room: rooms, examTitle: exams.title, className: classes.name })
+    .from(rooms)
+    .innerJoin(exams, eq(exams.id, rooms.examId))
+    .leftJoin(classes, eq(classes.id, rooms.classId))
+    .where(eq(exams.teacherId, teacherId))
+    .orderBy(desc(rooms.createdAt));
+  return rows.map((r) =>
+    roomJson(r.room, r.examTitle, r.className ?? "(lớp đã xóa)")
   );
 }
 

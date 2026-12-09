@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { MathText } from "./Katex";
 import {
@@ -37,7 +37,7 @@ function typeLabel(t: string) {
   return BANK_TYPES.find((x) => x.value === t)?.label || t;
 }
 
-function QuestionPreview({ item }: { item: BankItem }) {
+const QuestionPreview = memo(function QuestionPreview({ item }: { item: BankItem }) {
   const c = item.content;
   return (
     <div>
@@ -81,7 +81,7 @@ function QuestionPreview({ item }: { item: BankItem }) {
       )}
     </div>
   );
-}
+});
 
 export default function QuestionsManager() {
   const [items, setItems] = useState<BankItem[]>([]);
@@ -95,6 +95,10 @@ export default function QuestionsManager() {
   const [scope, setScope] = useState("all");
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [chapters, setChapters] = useState<string[]>([]);
 
   // Ma trận
   const [title, setTitle] = useState("Đề cuối kì Toán 12 (tạo theo ma trận)");
@@ -104,6 +108,8 @@ export default function QuestionsManager() {
   const [matrixLevels, setMatrixLevels] = useState<string[]>([]);
   const [preview, setPreview] = useState<BankItem[]>([]);
   const [warning, setWarning] = useState("");
+
+  useEffect(() => { setPage(1); }, [type, chapter, level, scope, q, page]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -115,6 +121,8 @@ export default function QuestionsManager() {
       if (level) sp.set("level", level);
       if (scope) sp.set("scope", scope);
       if (q.trim()) sp.set("q", q.trim());
+      sp.set("page", String(page));
+      sp.set("pageSize", "30");
       const res = await fetch(`/api/questions?${sp.toString()}`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -123,12 +131,15 @@ export default function QuestionsManager() {
       }
       setItems(data.questions ?? []);
       setStats(data.stats ?? null);
+      setTotal(data.total ?? (data.questions ?? []).length);
+      setTotalPages(data.totalPages ?? 1);
+      if (Array.isArray(data.chapters)) setChapters(data.chapters);
     } catch {
       setError("Không kết nối được máy chủ.");
     } finally {
       setLoading(false);
     }
-  }, [type, chapter, level, scope, q]);
+  }, [type, chapter, level, scope, q, page]);
 
   useEffect(() => {
     const t = setTimeout(load, 250);
@@ -250,9 +261,7 @@ export default function QuestionsManager() {
     }
   }
 
-  const chapterOptions = Array.from(
-    new Set([...CHAPTERS, ...items.map((i) => i.chapter)])
-  );
+  const chapterOptions = Array.from(new Set([...CHAPTERS, ...chapters]));
 
   return (
     <div>
@@ -456,6 +465,13 @@ export default function QuestionsManager() {
         </div>
       </div>
 
+      {total > 0 && (
+        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", margin: "0.75rem 0", flexWrap: "wrap" }}>
+          <button className="btn btn-sm" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>← Trang trước</button>
+          <span className="muted">Trang {page}/{totalPages} · {total} câu khớp lọc (30 câu/trang)</span>
+          <button className="btn btn-sm" disabled={page >= totalPages || loading} onClick={() => setPage(page + 1)}>Trang sau →</button>
+        </div>
+      )}
       {loading ? (
         <p className="muted">Đang tải...</p>
       ) : items.length === 0 ? (

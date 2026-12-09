@@ -34,22 +34,21 @@ async function getOpenMocks(): Promise<OpenMock[]> {
     const db = getDb();
     const now = new Date();
     const rows = await db
-      .select()
+      .select({ mock: mockExams, subject: exams.subject, grade: exams.grade })
       .from(mockExams)
+      .leftJoin(exams, eq(exams.id, mockExams.examId))
       .where(eq(mockExams.isPublished, true))
       .orderBy(desc(mockExams.createdAt));
-    const examRows = await db.select().from(exams);
-    const examById = new Map(examRows.map((e) => [e.id, e]));
     // Hiện đề đang mở và sắp mở (chưa đến giờ mở vẫn xem được thông tin);
     // đề đã đóng thì ẩn.
     return rows
-      .filter((m) => mockWindowState(m.openAt, m.closeAt, now) !== "closed")
-      .map((m) => ({
+      .filter((r) => mockWindowState(r.mock.openAt, r.mock.closeAt, now) !== "closed")
+      .map(({ mock: m, subject, grade }) => ({
         id: m.id,
         title: m.title,
         code: m.code,
-        subject: examById.get(m.examId)?.subject ?? "—",
-        grade: examById.get(m.examId)?.grade ?? "",
+        subject: subject ?? "—",
+        grade: grade ?? "",
         durationMinutes: m.durationMinutes,
         maxAttempts: m.maxAttempts,
         openAt: m.openAt,

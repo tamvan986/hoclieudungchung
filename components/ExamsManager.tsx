@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { MathText } from "./Katex";
+import dynamic from "next/dynamic";
+// KaTeX/TikZ chỉ tải khi thầy bấm Xem một đề, danh sách đề mở nhẹ hơn.
+const MathText = dynamic(
+  () => import("./Katex").then((m) => m.MathText),
+  { ssr: false, loading: () => <span>...</span> }
+);
 import { GRADES, PART_TITLES, SUBJECTS, tfScoringLabel, type ExamParts } from "@/lib/exam-types";
 
 interface ExamItem {
@@ -18,7 +23,7 @@ interface ExamItem {
   ownerName?: string;
   questionCount: number;
   partCounts?: { mcq: number; tf: number; short: number; essay: number };
-  parts: ExamParts;
+  parts?: ExamParts;
   createdAt: string;
   updatedAt: string;
 }
@@ -32,7 +37,20 @@ export default function ExamsManager() {
   const [subject, setSubject] = useState("");
   const [grade, setGrade] = useState("");
   const [status, setStatus] = useState("");
-  const [viewing, setViewing] = useState<ExamItem | null>(null);
+  const [viewing, setViewing] = useState<(ExamItem & { parts: ExamParts }) | null>(null);
+  const [viewLoadingId, setViewLoadingId] = useState<number | null>(null);
+
+  async function viewExam(e: ExamItem) {
+    if (e.parts) { setViewing(e as ExamItem & { parts: ExamParts }); return; }
+    setViewLoadingId(e.id); setError("");
+    try {
+      const res = await fetch(`/api/exams/${e.id}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.exam) { setError(data?.error || "Không tải được nội dung đề."); return; }
+      setViewing(data.exam);
+    } catch { setError("Không kết nối được máy chủ."); }
+    finally { setViewLoadingId(null); }
+  }
   const [tab, setTab] = useState<"mine" | "shared">("mine");
   const [busyId, setBusyId] = useState<number | null>(null);
   const [importing, setImporting] = useState(false);
@@ -485,8 +503,8 @@ export default function ExamsManager() {
                     )}
                   </td>
                   <td style={{ whiteSpace: "nowrap" }}>
-                    <button className="btn btn-sm" onClick={() => setViewing(e)}>
-                      Xem
+                    <button className="btn btn-sm" disabled={viewLoadingId === e.id} onClick={() => viewExam(e)}>
+                      {viewLoadingId === e.id ? "Đang tải..." : "Xem"}
                     </button>{" "}
                     <button
                       className="btn btn-sm"

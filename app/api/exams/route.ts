@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, ilike, ne, sql } from "drizzle-orm";
 import { exams, teachers } from "@/lib/db/schema";
 import {
   emptyParts,
   normalizeTfScoring,
-  rawTotalPoints,
   type ExamParts,
 } from "@/lib/exam-types";
 import {
@@ -35,8 +34,10 @@ function normalizeParts(input: unknown): ExamParts {
 }
 
 /**
- * GET — danh sách đề của giáo viên.
+ * GET — danh sách đề của giáo viên (CHỈ thông tin đề, không kèm nội dung
+ * câu hỏi cho nhẹ; bấm Xem/Sửa mới tải chi tiết 1 đề qua /api/exams/[id]).
  * Lọc theo query: ?q= (tìm trong tiêu đề) &subject= &grade= &status=draft|published
+ * ?full=1 -> kèm parts như bản cũ (chỉ dùng khi thật cần).
  */
 export async function GET(req: Request) {
   const session = await requireTeacher();
@@ -44,63 +45,79 @@ export async function GET(req: Request) {
   const db = requireDb();
   if (isErrorResponse(db)) return db;
   const sp = new URL(req.url).searchParams;
-  const q = (sp.get("q") ?? "").trim().toLowerCase();
+  const q = (sp.get("q") ?? "").trim();
   const subject = sp.get("subject") ?? "";
   const grade = sp.get("grade") ?? "";
   const status = sp.get("status") ?? "";
+  const full = sp.get("full") === "1";
   // ?scope=shared -> "Đề dùng chung": đề đồng nghiệp đã chia sẻ (không gồm đề của mình).
   const scope = sp.get("scope");
   try {
-    const rows =
+    const conds = [
       scope === "shared"
-        ? await db
-            .select()
-            .from(exams)
-            .where(and(eq(exams.shared, true), ne(exams.teacherId, session.id)))
-            .orderBy(desc(exams.updatedAt))
-        : await db
-            .select()
-            .from(exams)
-            .where(eq(exams.teacherId, session.id))
-            .orderBy(desc(exams.updatedAt));
-    const teacherRows = await db
-      .select({ id: teachers.id, name: teachers.name })
-      .from(teachers);
-    const nameById = new Map(teacherRows.map((t) => [t.id, t.name]));
-    const filtered = rows.filter((e) => {
-      if (q && !e.title.toLowerCase().includes(q)) return false;
-      if (subject && e.subject !== subject) return false;
-      if (grade && e.grade !== grade) return false;
-      if (status && e.status !== status) return false;
-      return true;
-    });
+        ? and(eq(exams.shared, true), ne(exams.teacherId, session.id))
+        : eq(exams.teacherId, session.id),
+    ];
+    if (q) conds.push(ilike(exams.title, `%${q}%`));
+    if (subject) conds.push(eq(exams.subject, subject));
+    if (grade) conds.push(eq(exams.grade, grade));
+    if (status) conds.push(eq(exams.status, status));
+    const partLen = (key: string) =>
+      sql<number>`coalesce(jsonb_array_length(${exams.parts} -> ${key}), 0)`;
+    const rows = await db
+      .select({
+        id: exams.id,
+        teacherId: exams.teacherId,
+        title: exams.title,
+        subject: exams.subject,
+        grade: exams.grade,
+        durationMinutes: exams.durationMinutes,
+        totalPoints: exams.totalPoints,
+        status: exams.status,
+        shared: exams.shared,
+        createdAt: exams.createdAt,
+        updatedAt: exams.updatedAt,
+        ownerName: teachers.name,
+        mcqCount: partLen("mcq"),
+        tfCount: partLen("tf"),
+        shortCount: partLen("short"),
+        essayCount: partLen("essay"),
+        rawTotalPoints: sql<number>`(
+          coalesce((select sum(coalesce((e->>'points')::numeric, 0)) from jsonb_array_elements(coalesce(${exams.parts}->'mcq', '[]'::jsonb)) e), 0)
+          + coalesce((select sum(coalesce((e->>'pointsPerStatement')::numeric, 0.25) * coalesce(jsonb_array_length(e->'statements'), 0)) from jsonb_array_elements(coalesce(${exams.parts}->'tf', '[]'::jsonb)) e), 0)
+          + coalesce((select sum(coalesce((e->>'points')::numeric, 0)) from jsonb_array_elements(coalesce(${exams.parts}->'short', '[]'::jsonb)) e), 0)
+          + coalesce((select sum(coalesce((e->>'points')::numeric, 0)) from jsonb_array_elements(coalesce(${exams.parts}->'essay', '[]'::jsonb)) e), 0)
+        )::float8`,
+        ...(full ? { parts: exams.parts } : {}),
+      })
+      .from(exams)
+      .leftJoin(teachers, eq(teachers.id, exams.teacherId))
+      .where(and(...conds))
+      .orderBy(desc(exams.updatedAt));
     return NextResponse.json({
-      exams: filtered.map((e) => {
-        const parts = (e.parts ?? emptyParts()) as ExamParts;
-        return {
-          id: e.id,
-          title: e.title,
-          subject: e.subject,
-          grade: e.grade,
-          durationMinutes: e.durationMinutes,
-          totalPoints: Number(e.totalPoints),
-          status: e.status,
-          shared: e.shared,
-          isMine: e.teacherId === session.id,
-          ownerName: nameById.get(e.teacherId) ?? "Giáo viên",
-          questionCount: countQuestions(parts),
-          partCounts: {
-            mcq: parts.mcq.length,
-            tf: parts.tf.length,
-            short: parts.short.length,
-            essay: parts.essay.length,
-          },
-          rawTotalPoints: rawTotalPoints(parts),
-          parts,
-          createdAt: e.createdAt,
-          updatedAt: e.updatedAt,
-        };
-      }),
+      exams: rows.map((e) => ({
+        id: e.id,
+        title: e.title,
+        subject: e.subject,
+        grade: e.grade,
+        durationMinutes: e.durationMinutes,
+        totalPoints: Number(e.totalPoints),
+        status: e.status,
+        shared: e.shared,
+        isMine: e.teacherId === session.id,
+        ownerName: e.ownerName ?? "Giáo viên",
+        questionCount: e.mcqCount + e.tfCount + e.shortCount + e.essayCount,
+        partCounts: {
+          mcq: e.mcqCount,
+          tf: e.tfCount,
+          short: e.shortCount,
+          essay: e.essayCount,
+        },
+        rawTotalPoints: Number(e.rawTotalPoints),
+        ...(full ? { parts: (e as { parts?: ExamParts }).parts ?? emptyParts() } : {}),
+        createdAt: e.createdAt,
+        updatedAt: e.updatedAt,
+      })),
     });
   } catch (e) {
     return errorResponse(

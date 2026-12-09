@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { eq } from "drizzle-orm";
+import { and, count, eq, isNotNull } from "drizzle-orm";
 import { getSession } from "@/lib/auth";
 import { getDb, isDbConfigured } from "@/lib/db";
 import { classes, exams, rooms, students, submissions, teachers } from "@/lib/db/schema";
@@ -64,20 +64,34 @@ export default async function HomePage() {
   } else {
     try {
       const db = getDb();
-      const [keyRows, myClasses, myExams] = await Promise.all([
-        db
-          .select({
-            geminiApiKey: teachers.geminiApiKey,
-            role: teachers.role,
-            isPro: teachers.isPro,
-            trialUsesLeft: teachers.trialUsesLeft,
-          })
-          .from(teachers)
-          .where(eq(teachers.id, session.id))
-          .limit(1),
-        db.select().from(classes).where(eq(classes.teacherId, session.id)),
-        db.select().from(exams).where(eq(exams.teacherId, session.id)),
-      ]);
+      // Đếm bằng SQL aggregate, không tải toàn bộ bản ghi về máy chủ.
+      const [keyRows, classRows, studentRows, examRows, subRows] =
+        await Promise.all([
+          db
+            .select({
+              geminiApiKey: teachers.geminiApiKey,
+              role: teachers.role,
+              isPro: teachers.isPro,
+              trialUsesLeft: teachers.trialUsesLeft,
+            })
+            .from(teachers)
+            .where(eq(teachers.id, session.id))
+            .limit(1),
+          db.select({ n: count() }).from(classes).where(eq(classes.teacherId, session.id)),
+          db
+            .select({ n: count() })
+            .from(students)
+            .innerJoin(classes, eq(classes.id, students.classId))
+            .where(eq(classes.teacherId, session.id)),
+          db.select({ n: count() }).from(exams).where(eq(exams.teacherId, session.id)),
+          // Chỉ đếm bài đã nộp, không đếm lượt đang làm dở.
+          db
+            .select({ n: count() })
+            .from(submissions)
+            .innerJoin(rooms, eq(rooms.id, submissions.roomId))
+            .innerJoin(exams, eq(exams.id, rooms.examId))
+            .where(and(eq(exams.teacherId, session.id), isNotNull(submissions.submittedAt))),
+        ]);
       hasKey = Boolean(keyRows[0]?.geminiApiKey);
       if (keyRows[0]) {
         trial = {
@@ -86,24 +100,11 @@ export default async function HomePage() {
           trialUsesLeft: keyRows[0].trialUsesLeft,
         };
       }
-      const classIds = new Set(myClasses.map((c) => c.id));
-      const examIds = new Set(myExams.map((e) => e.id));
-      const [allStudents, myRooms] = await Promise.all([
-        db.select().from(students),
-        db.select().from(rooms),
-      ]);
-      const myRoomIds = new Set(
-        myRooms.filter((r) => examIds.has(r.examId)).map((r) => r.id)
-      );
-      const allSubs = await db.select().from(submissions);
       stats = {
-        classCount: myClasses.length,
-        studentCount: allStudents.filter((s) => classIds.has(s.classId)).length,
-        examCount: myExams.length,
-        // Chỉ đếm bài đã nộp, không đếm lượt đang làm dở.
-        submissionCount: allSubs.filter(
-          (s) => myRoomIds.has(s.roomId) && s.submittedAt
-        ).length,
+        classCount: classRows[0]?.n ?? 0,
+        studentCount: studentRows[0]?.n ?? 0,
+        examCount: examRows[0]?.n ?? 0,
+        submissionCount: subRows[0]?.n ?? 0,
       };
     } catch (e) {
       dbError =

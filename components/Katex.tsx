@@ -1,11 +1,11 @@
 "use client";
 
 import katex from "katex";
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { splitTikzSegments } from "@/lib/tikz-plot";
 import { TikzFigure } from "./TikzFigure";
 
-export function Katex({
+export const Katex = memo(function Katex({
   math,
   block = false,
 }: {
@@ -26,7 +26,7 @@ export function Katex({
     return <div dangerouslySetInnerHTML={{ __html: html }} />;
   }
   return <span dangerouslySetInnerHTML={{ __html: html }} />;
-}
+});
 
 /**
  * Render văn bản có công thức $...$ / $$...$$ lẫn trong chữ và khối mã
@@ -34,7 +34,7 @@ export function Katex({
  * Khối TikZ được tách TRƯỚC khi tách công thức $...$, vì mã TikZ có thể
  * chứa $...$ trong nhãn điểm (vd $(-1;3)$) — không được đưa vào KaTeX.
  */
-export function MathText({ text }: { text: string }) {
+export const MathText = memo(function MathText({ text }: { text: string }) {
   const parts = useMemo(() => {
     const out: {
       key: number;
@@ -80,4 +80,4 @@ export function MathText({ text }: { text: string }) {
       )}
     </>
   );
-}
+});

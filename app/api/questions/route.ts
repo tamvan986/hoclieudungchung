@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { and, desc, eq, ne, or } from "drizzle-orm";
+import { and, count, desc, eq, ilike, ne, or, sql } from "drizzle-orm";
 import { questions, teachers } from "@/lib/db/schema";
 import {
   errorResponse,
@@ -7,13 +7,14 @@ import {
   requireDb,
   requireTeacher,
 } from "@/lib/api-helpers";
-import { normalizeText } from "@/lib/question-bank";
 
 export const dynamic = "force-dynamic";
 
 /**
  * GET — ngân hàng câu hỏi thấy được: câu của mình + câu đồng nghiệp chia sẻ.
- * Lọc: ?type=mcq|tf|short &chapter= &level= &q= &scope=mine|shared|all
+ * Lọc trên máy chủ + phân trang (mặc định 30 câu/trang) cho nhẹ:
+ * ?type=mcq|tf|short &chapter= &level= &q= &scope=mine|shared|all
+ * &page=1 &pageSize=30 (tối đa 100)
  */
 export async function GET(req: Request) {
   const session = await requireTeacher();
@@ -24,8 +25,10 @@ export async function GET(req: Request) {
   const type = sp.get("type") || "";
   const chapter = sp.get("chapter") || "";
   const level = sp.get("level") || "";
-  const q = normalizeText(sp.get("q") || "");
+  const q = (sp.get("q") || "").trim();
   const scope = sp.get("scope") || "all";
+  const page = Math.max(1, Number(sp.get("page")) || 1);
+  const pageSize = Math.min(100, Math.max(1, Number(sp.get("pageSize")) || 30));
   try {
     const visible =
       scope === "mine"
@@ -36,40 +39,69 @@ export async function GET(req: Request) {
               eq(questions.teacherId, session.id),
               eq(questions.shared, true)
             );
-    const rows = await db
-      .select()
-      .from(questions)
-      .where(visible)
-      .orderBy(desc(questions.createdAt));
-    const teacherRows = await db
-      .select({ id: teachers.id, name: teachers.name })
-      .from(teachers);
-    const nameById = new Map(teacherRows.map((t) => [t.id, t.name]));
-    const filtered = rows.filter((r) => {
-      if (type && r.type !== type) return false;
-      if (chapter && r.chapter !== chapter) return false;
-      if (level && r.level !== level) return false;
-      if (q) {
-        const text = normalizeText(
-          `${JSON.stringify(r.content)} ${r.sourceTitle} ${r.chapter}`
-        );
-        if (!text.includes(q)) return false;
-      }
-      return true;
-    });
-    const stats = {
-      total: rows.length,
-      mine: rows.filter((r) => r.teacherId === session.id).length,
-      mcq: rows.filter((r) => r.type === "mcq").length,
-      tf: rows.filter((r) => r.type === "tf").length,
-      short: rows.filter((r) => r.type === "short").length,
-      unclassified: rows.filter(
-        (r) => r.chapter === "Chưa phân loại" || r.level === "Chưa phân loại"
-      ).length,
-    };
+    const conds = [visible];
+    if (type) conds.push(eq(questions.type, type));
+    if (chapter) conds.push(eq(questions.chapter, chapter));
+    if (level) conds.push(eq(questions.level, level));
+    if (q) {
+      conds.push(
+        or(
+          ilike(questions.sourceTitle, `%${q}%`),
+          ilike(questions.chapter, `%${q}%`),
+          sql`${questions.content}::text ILIKE ${`%${q}%`}`
+        )!
+      );
+    }
+    const where = and(...conds);
+    const [rows, totalRows, statRows, chapterRows] = await Promise.all([
+      db
+        .select({
+          id: questions.id,
+          teacherId: questions.teacherId,
+          type: questions.type,
+          content: questions.content,
+          chapter: questions.chapter,
+          level: questions.level,
+          sourceTitle: questions.sourceTitle,
+          shared: questions.shared,
+          createdAt: questions.createdAt,
+          ownerName: teachers.name,
+        })
+        .from(questions)
+        .leftJoin(teachers, eq(teachers.id, questions.teacherId))
+        .where(where)
+        .orderBy(desc(questions.createdAt), desc(questions.id))
+        .limit(pageSize)
+        .offset((page - 1) * pageSize),
+      db.select({ n: count() }).from(questions).where(where),
+      // Thống kê toàn bộ phần thấy được (không theo bộ lọc), đếm bằng SQL.
+      db
+        .select({
+          total: count(),
+          mine: sql<number>`count(*) filter (where ${questions.teacherId} = ${session.id})::int`,
+          mcq: sql<number>`count(*) filter (where ${questions.type} = 'mcq')::int`,
+          tf: sql<number>`count(*) filter (where ${questions.type} = 'tf')::int`,
+          short: sql<number>`count(*) filter (where ${questions.type} = 'short')::int`,
+          unclassified: sql<number>`count(*) filter (where ${questions.chapter} = 'Chưa phân loại' or ${questions.level} = 'Chưa phân loại')::int`,
+        })
+        .from(questions)
+        .where(visible),
+      db
+        .selectDistinct({ chapter: questions.chapter })
+        .from(questions)
+        .where(visible),
+    ]);
+    const total = totalRows[0]?.n ?? 0;
     return NextResponse.json({
-      stats,
-      questions: filtered.map((r) => ({
+      stats: statRows[0] ?? {
+        total: 0, mine: 0, mcq: 0, tf: 0, short: 0, unclassified: 0,
+      },
+      chapters: chapterRows.map((r) => r.chapter).sort(),
+      page,
+      pageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      questions: rows.map((r) => ({
         id: r.id,
         type: r.type,
         content: r.content,
@@ -78,7 +110,7 @@ export async function GET(req: Request) {
         sourceTitle: r.sourceTitle,
         shared: r.shared,
         isMine: r.teacherId === session.id,
-        ownerName: nameById.get(r.teacherId) ?? "Giáo viên",
+        ownerName: r.ownerName ?? "Giáo viên",
         createdAt: r.createdAt,
       })),
     });

@@ -1,6 +1,6 @@
 // Đề thi thử của giáo viên: GET danh sách, POST tạo từ một đề có sẵn.
 import { NextResponse } from "next/server";
-import { and, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { exams, mockAttempts, mockExams } from "@/lib/db/schema";
 import {
   errorResponse,
@@ -26,34 +26,34 @@ export async function GET() {
   const db = requireDb();
   if (isErrorResponse(db)) return db;
   try {
-    const rows = await db
-      .select()
-      .from(mockExams)
-      .where(eq(mockExams.teacherId, session.id))
-      .orderBy(desc(mockExams.createdAt));
-    const myExams = await db
-      .select()
-      .from(exams)
-      .where(eq(exams.teacherId, session.id));
+    const [rows, myExams] = await Promise.all([
+      db
+        .select()
+        .from(mockExams)
+        .where(eq(mockExams.teacherId, session.id))
+        .orderBy(desc(mockExams.createdAt)),
+      db
+        .select({
+          id: exams.id, title: exams.title, subject: exams.subject,
+          grade: exams.grade, durationMinutes: exams.durationMinutes, status: exams.status,
+        })
+        .from(exams)
+        .where(eq(exams.teacherId, session.id)),
+    ]);
     const examById = new Map(myExams.map((e) => [e.id, e]));
-    const attempts = await db.select().from(mockAttempts);
-    const countByMock = new Map<number, number>();
-    for (const a of attempts) {
-      if (a.submittedAt)
-        countByMock.set(a.mockExamId, (countByMock.get(a.mockExamId) ?? 0) + 1);
-    }
+    const attempts = rows.length
+      ? await db
+          .select({ mockExamId: mockAttempts.mockExamId, n: count() })
+          .from(mockAttempts)
+          .where(and(inArray(mockAttempts.mockExamId, rows.map((m) => m.id)), isNotNull(mockAttempts.submittedAt)))
+          .groupBy(mockAttempts.mockExamId)
+      : [];
+    const countByMock = new Map(attempts.map((a) => [a.mockExamId, a.n]));
     return NextResponse.json({
       mockExams: rows.map((m) =>
         mockJson(m, examById.get(m.examId)?.title ?? "(đề đã xóa)", countByMock.get(m.id) ?? 0)
       ),
-      exams: myExams.map((e) => ({
-        id: e.id,
-        title: e.title,
-        subject: e.subject,
-        grade: e.grade,
-        durationMinutes: e.durationMinutes,
-        status: e.status,
-      })),
+      exams: myExams,
     });
   } catch (e) {
     return errorResponse(

@@ -4,7 +4,6 @@
 // trình duyệt (không qua server nên file lớn không bị chặn 4,5 MB).
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { uploadPresigned } from "@vercel/blob/client";
 import { GRADES } from "@/lib/exam-types";
 import {
   materialContentType,
@@ -174,6 +173,7 @@ export default function MaterialsManager() {
         setStatus("Đang tải file thẳng lên kho…");
         // Presigned URL: dùng được với kho Blob kết nối OIDC (không cần
         // read-write token) nên file lớn cũng tải thẳng được.
+        const { uploadPresigned } = await import("@vercel/blob/client");
         blob = await uploadPresigned(pathname, file, {
           access: "public",
           handleUploadUrl: "/api/materials/upload",
