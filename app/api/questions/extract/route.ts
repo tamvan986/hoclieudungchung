@@ -12,6 +12,7 @@ import { extractQuestions } from "@/lib/question-bank";
 import type { ExamParts } from "@/lib/exam-types";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 /**
  * POST — tách câu vào ngân hàng của mình.
@@ -59,6 +60,17 @@ export async function POST(req: Request) {
     let added = 0;
     let skipped = 0;
     const perExam: { title: string; added: number; skipped: number }[] = [];
+    // Gom mọi câu mới rồi chèn hàng loạt theo lô 100 câu: chèn từng câu
+    // một với kho vài chục đề dễ vượt thời gian chờ của Vercel và tách dở dang.
+    const pending: {
+      teacherId: number;
+      type: string;
+      content: unknown;
+      chapter: string;
+      level: string;
+      sourceTitle: string;
+      contentHash: string;
+    }[] = [];
     for (const exam of examRows) {
       const items = extractQuestions(
         (exam.parts || {}) as ExamParts,
@@ -72,24 +84,30 @@ export async function POST(req: Request) {
           continue;
         }
         known.add(item.contentHash);
-        await db
-          .insert(questions)
-          .values({
-            teacherId: session.id,
-            type: item.type,
-            content: item.content,
-            chapter: item.chapter,
-            level: item.level,
-            sourceTitle: item.sourceTitle.slice(0, 256),
-            contentHash: item.contentHash,
-          })
-          .onConflictDoNothing();
+        pending.push({
+          teacherId: session.id,
+          type: item.type,
+          content: item.content,
+          chapter: item.chapter,
+          level: item.level,
+          sourceTitle: item.sourceTitle.slice(0, 256),
+          contentHash: item.contentHash,
+        });
         a++;
       }
-      added += a;
       skipped += s;
       perExam.push({ title: exam.title, added: a, skipped: s });
     }
+    for (let i = 0; i < pending.length; i += 100) {
+      const chunk = pending.slice(i, i + 100);
+      const inserted = await db
+        .insert(questions)
+        .values(chunk as never[])
+        .onConflictDoNothing()
+        .returning({ id: questions.id });
+      added += inserted.length;
+    }
+    if (added < pending.length) skipped += pending.length - added;
     return NextResponse.json({
       ok: true,
       added,
