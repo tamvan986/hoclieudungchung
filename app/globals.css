@@ -284,3 +284,41 @@ pre.code { background: #f8fafc; border: 1px solid var(--line); border-radius: 12
   .hero .btn { flex: 1 1 100%; }
   .auth-card { padding: 1.2rem 1.1rem; }
 }
+
+/* ---------- Trang in đề A4 / lưu PDF ---------- */
+.print-wrap { max-width: 820px; margin: 0 auto; }
+.print-toolbar {
+  display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;
+  background: #eef2ff; border: 2px solid #c7d2fe; border-radius: 14px;
+  padding: 0.9rem 1rem; margin-bottom: 1rem;
+}
+.print-paper {
+  background: #fff; color: #111; border: 1px solid var(--line);
+  border-radius: 8px; padding: 2rem 2.2rem; margin-bottom: 1.2rem;
+  font-family: "Times New Roman", Times, serif; font-size: 13pt; line-height: 1.45;
+}
+.print-head { text-align: center; margin-bottom: 0.8rem; }
+.print-exam-title { font-weight: 700; font-size: 14pt; }
+.print-title { font-weight: 700; margin: 0.25rem 0; }
+.print-italic { font-style: italic; }
+.print-student { margin: 0.8rem 0 1.1rem; }
+.print-student div { margin-bottom: 0.45rem; }
+.print-part { font-family: "Times New Roman", Times, serif; font-size: 13pt; margin: 1.1rem 0 0.5rem; color: #111; }
+.print-q { margin-bottom: 0.85rem; break-inside: avoid; }
+.print-q p { margin: 0.2rem 0; text-align: justify; }
+.print-opt { margin-left: 1.4rem !important; }
+.print-lines { height: 7.5rem; border-bottom: 1px dotted #999; }
+.print-end { text-align: center; margin-top: 1.4rem; }
+.print-key { margin-bottom: 1.2rem; break-inside: avoid; }
+@page { size: A4; margin: 18mm 16mm; }
+@media print {
+  .site-header, .footer, .no-print { display: none !important; }
+  html, body { background: #fff !important; }
+  .container { max-width: none; padding: 0; margin: 0; }
+  .print-wrap { max-width: none; }
+  .print-paper {
+    border: 0; border-radius: 0; padding: 0; margin: 0;
+    page-break-after: always;
+  }
+  .print-paper:last-child { page-break-after: auto; }
+}

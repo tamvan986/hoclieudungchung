@@ -3,6 +3,7 @@
 import { memo, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { MathText } from "./Katex";
+import ExamExportBar from "./ExamExportBar";
 import {
   BANK_TYPES,
   CHAPTERS,
@@ -588,6 +589,13 @@ export default function QuestionsManager() {
             Tạo đề và lưu vào Kho đề thi
           </button>
         </div>
+        <ExamExportBar
+          preview={{
+            pickedIds: preview.map((x) => x.id),
+            title,
+            durationMinutes: duration,
+          }}
+        />
         {warning && (
           <div className="alert alert-error" style={{ marginTop: "0.75rem" }}>
             {warning}
@@ -597,8 +605,8 @@ export default function QuestionsManager() {
           <div className="alert alert-ok" style={{ marginTop: "0.75rem" }}>
             Đã tạo đề nháp “{createdExam.title}”.{" "}
             <Link className="btn btn-sm btn-primary" href={`/admin/exams?exam=${createdExam.id}`}>Xem đề vừa tạo</Link>{" "}
-            <a className="btn btn-sm" href={`/api/exams/${createdExam.id}/export-word`}>Xuất Word</a>{" "}
             <Link className="btn btn-sm" href="/admin/exams">Vào Kho đề thi</Link>
+            <ExamExportBar examId={createdExam.id} />
           </div>
         )}
         {preview.length > 0 && (

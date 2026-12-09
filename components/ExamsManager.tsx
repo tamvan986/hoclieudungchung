@@ -9,6 +9,7 @@ const MathText = dynamic(
   { ssr: false, loading: () => <span>...</span> }
 );
 import { GRADES, PART_TITLES, SUBJECTS, tfScoringLabel, type ExamParts } from "@/lib/exam-types";
+import ExamExportBar from "./ExamExportBar";
 
 interface ExamItem {
   id: number;
@@ -528,8 +529,11 @@ export default function ExamsManager() {
                         >
                           Sao chép về kho của tôi
                         </button>{" "}
-                        <a className="btn btn-sm" href={`/api/exams/${e.id}/export-word`}>
-                          Xuất Word
+                        <a className="btn btn-sm" href={`/api/exams/${e.id}/export-word?answers=0`}>
+                          Word (đề)
+                        </a>{" "}
+                        <a className="btn btn-sm" href={`/admin/exams/${e.id}/print?answers=0`} target="_blank" rel="noreferrer">
+                          In/PDF
                         </a>
                       </>
                     ) : (
@@ -551,8 +555,11 @@ export default function ExamsManager() {
                     >
                       Đề tương tự AI
                     </button>{" "}
-                    <a className="btn btn-sm" href={`/api/exams/${e.id}/export-word`}>
-                      Xuất Word
+                    <a className="btn btn-sm" href={`/api/exams/${e.id}/export-word?answers=0`}>
+                      Word (đề)
+                    </a>{" "}
+                    <a className="btn btn-sm" href={`/admin/exams/${e.id}/print?answers=0`} target="_blank" rel="noreferrer">
+                      In/PDF
                     </a>{" "}
                     <button
                       className="btn btn-sm"
@@ -618,6 +625,7 @@ export default function ExamsManager() {
                 ? ` — Đề của ${viewing.ownerName} (chỉ xem)`
                 : ""}
             </p>
+            <ExamExportBar examId={viewing.id} />
             {viewing.parts.mcq.length > 0 && (
               <section>
                 <h3>{PART_TITLES[0]}</h3>

@@ -339,7 +339,10 @@ export function pickMatrix(
 }
 
 /** Ghép câu đã bốc thành ExamParts chuẩn (điểm mặc định Bộ, id mới). */
-export function buildPartsFromPicked(picked: MatrixPoolItem[]): ExamParts {
+export function buildPartsFromPicked(
+  picked: MatrixPoolItem[],
+  deterministicIds = false
+): ExamParts {
   const parts: ExamParts = {
     mcq: [],
     tf: [],
@@ -349,7 +352,9 @@ export function buildPartsFromPicked(picked: MatrixPoolItem[]): ExamParts {
   };
   for (const item of picked) {
     const c = JSON.parse(JSON.stringify(item.content)) as BankContent;
-    (c as { id: string }).id = newId();
+    (c as { id: string }).id = deterministicIds
+      ? `bank-${item.id}`
+      : newId();
     if (item.type === "mcq") {
       (c as McqQuestion).points = 0.25;
       parts.mcq.push(c as McqQuestion);

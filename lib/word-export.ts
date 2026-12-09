@@ -71,6 +71,10 @@ export interface WordExportExam {
   parts: ExamParts;
   /** true -> thêm trang ĐÁP ÁN ở cuối file. Mặc định true. */
   includeSolutions?: boolean;
+  /** true -> trang đáp án kèm lời giải từng câu (nếu đề có lời giải). */
+  includeExplanations?: boolean;
+  /** true (mặc định) -> dòng Trường/Lớp/Họ tên/SBD/Mã đề cho học sinh điền. */
+  studentHeader?: boolean;
   /**
    * true (mặc định) -> công thức xuất thẳng MathType, công thức ngoài
    * khả năng tự quay về Equation. false -> chỉ Equation như trước.
@@ -401,8 +405,13 @@ async function buildQuestionParagraphs(
 
 async function buildAnswerParagraphs(
   parts: ExamParts,
-  collector?: MathTypeCollector | null
+  collector?: MathTypeCollector | null,
+  includeExplanations = false
 ): Promise<Block[]> {
+  const explanation = async (q: { explanation?: string }) => {
+    if (includeExplanations && q.explanation?.trim())
+      out.push(...(await contentBlocks(`Lời giải: ${q.explanation.trim()}`, { italic: true, after: 120 }, collector)));
+  };
   const out: Block[] = [];
   let n = 0;
 
@@ -413,6 +422,7 @@ async function buildAnswerParagraphs(
       const letter = LETTERS[q.answer] ?? "?";
       const content = stripOptionLabel(q.options?.[q.answer] ?? "");
       out.push(...(await contentBlocks(`Câu ${n}: ${letter} — ${content}`, { after: 60 }, collector)));
+      await explanation(q);
     }
   }
 
@@ -424,6 +434,7 @@ async function buildAnswerParagraphs(
         .map((st, i) => `${TF_LETTERS[i] ?? String(i + 1)}) ${st.answer ? "Đúng" : "Sai"}`)
         .join("  ;  ");
       out.push(para(`Câu ${n}: ${marks}`, { after: 60 }));
+      await explanation(q);
     }
   }
 
@@ -432,6 +443,7 @@ async function buildAnswerParagraphs(
     for (const q of parts.short) {
       n++;
       out.push(...(await contentBlocks(`Câu ${n}: ${q.answer}`, { after: 60 }, collector)));
+      await explanation(q);
     }
   }
 
@@ -446,6 +458,7 @@ async function buildAnswerParagraphs(
           collector
         ))
       );
+      await explanation(q);
     }
   }
 
@@ -465,89 +478,129 @@ async function buildAnswerParagraphs(
  * file hỏng hay còn chuỗi giữ chỗ.
  */
 export async function buildExamDocx(exam: WordExportExam): Promise<Buffer> {
-  if (exam.mathType ?? MATHTYPE_EXPORT_DEFAULT) {
+  return buildDocxWithMathType(
+    exam.mathType ?? MATHTYPE_EXPORT_DEFAULT,
+    (collector) => examBlocks(exam, collector)
+  );
+}
+
+export interface MultiExamDocxOptions {
+  /** true -> cuối file thêm bảng đáp án từng mã đề. Mặc định true. */
+  includeAnswerKeys?: boolean;
+  /** true -> sau bảng đáp án, thêm đáp án + lời giải chi tiết từng mã. */
+  includeExplanations?: boolean;
+  mathType?: boolean;
+}
+
+/**
+ * Xuất nhiều mã đề (đã trộn) vào MỘT file Word: mỗi mã một phần riêng
+ * bắt đầu ở trang mới, cuối file là bảng đáp án từng mã để giáo viên
+ * chấm. Từng mã không kèm đáp án trong phần đề học sinh.
+ */
+export async function buildMultiExamDocx(
+  exams: WordExportExam[],
+  opts: MultiExamDocxOptions = {}
+): Promise<Buffer> {
+  return buildDocxWithMathType(
+    opts.mathType ?? MATHTYPE_EXPORT_DEFAULT,
+    async (collector) => {
+      const children: Block[] = [];
+      for (let i = 0; i < exams.length; i++) {
+        if (i > 0)
+          children.push(new Paragraph({ children: [new PageBreak()] }));
+        children.push(
+          ...(await examBlocks(
+            { ...exams[i], includeSolutions: false },
+            collector
+          ))
+        );
+      }
+      if (opts.includeAnswerKeys ?? true) {
+        children.push(new Paragraph({ children: [new PageBreak()] }));
+        children.push(
+          new Paragraph({
+            children: [run("BẢNG ĐÁP ÁN CÁC MÃ ĐỀ", { bold: true })],
+            heading: HeadingLevel.HEADING_1,
+            alignment: AlignmentType.CENTER,
+            spacing: { after: 240 },
+          })
+        );
+        for (const exam of exams) {
+          children.push(
+            para(`Mã đề ${exam.code ?? ""} — ${exam.title}`, {
+              bold: true,
+              before: 180,
+              after: 60,
+            })
+          );
+          children.push(...answerKeyBlocks(exam.parts));
+          if (opts.includeExplanations) {
+            children.push(
+              para(`Đáp án và lời giải chi tiết mã ${exam.code ?? ""}:`, {
+                bold: true,
+                italic: true,
+                before: 120,
+                after: 60,
+              })
+            );
+            children.push(
+              ...(await buildAnswerParagraphs(exam.parts, collector, true))
+            );
+          }
+        }
+      }
+      return children;
+    }
+  );
+}
+
+/** Bảng đáp án gọn một mã: mỗi phần một dòng "1.A  2.B  ...". */
+function answerKeyBlocks(parts: ExamParts): Block[] {
+  const out: Block[] = [];
+  const line = (label: string, items: string[]) => {
+    // Chia 6 đáp án một dòng cho dễ dò khi chấm.
+    for (let i = 0; i < items.length; i += 6) {
+      const chunk = items
+        .slice(i, i + 6)
+        .map((v, j) => `${i + j + 1}.${v}`)
+        .join("    ");
+      out.push(para(i === 0 ? `${label}: ${chunk}` : `        ${chunk}`, { after: 40 }));
+    }
+  };
+  if (parts.mcq.length)
+    line("Phần I", parts.mcq.map((q) => LETTERS[q.answer] ?? "?"));
+  if (parts.tf.length)
+    line(
+      "Phần II (a/b/c/d)",
+      parts.tf.map((q) =>
+        q.statements.map((st) => (st.answer ? "Đ" : "S")).join("")
+      )
+    );
+  if (parts.short.length)
+    line("Phần III", parts.short.map((q) => String(q.answer)));
+  if (parts.essay.length)
+    line("Phần IV", parts.essay.map((q) => `(${q.points ?? 0}đ)`));
+  return out;
+}
+
+async function buildDocxWithMathType(
+  useMathType: boolean,
+  build: (collector: MathTypeCollector | null) => Promise<Block[]>
+): Promise<Buffer> {
+  if (useMathType) {
     try {
       const collector = new MathTypeCollector();
-      const buf = await buildExamDocxInner(exam, collector);
+      const buf = await packBlocks(await build(collector));
       if (collector.formulas.length === 0) return buf;
       return await injectMathTypeObjects(buf, collector.formulas);
     } catch {
       // Quay về Equation toàn bộ ở dưới.
     }
   }
-  return buildExamDocxInner(exam, null);
+  return packBlocks(await build(null));
 }
 
-async function buildExamDocxInner(
-  exam: WordExportExam,
-  collector: MathTypeCollector | null
-): Promise<Buffer> {
-  const parts = exam.parts;
-  const includeSolutions = exam.includeSolutions ?? true;
-  const children: Block[] = [];
-
-  if (exam.schoolHeader?.trim()) {
-    children.push(
-      para(exam.schoolHeader.trim(), {
-        bold: true,
-        alignment: AlignmentType.CENTER,
-        after: 60,
-      })
-    );
-  }
-  children.push(
-    para(exam.examTitle?.trim() || "ĐỀ THI TƯƠNG TỰ", {
-      bold: true,
-      alignment: AlignmentType.CENTER,
-      after: 60,
-    })
-  );
-  children.push(
-    para(
-      exam.title,
-      {
-        bold: true,
-        alignment: AlignmentType.CENTER,
-        after: 120,
-      },
-      collector
-    )
-  );
-  const meta: string[] = [`Môn: ${exam.subject}`, `Lớp: ${exam.grade}`];
-  if (exam.durationMinutes) meta.push(`Thời gian: ${exam.durationMinutes} phút (không kể thời gian phát đề)`);
-  if (exam.code) meta.push(`Mã đề: ${exam.code}`);
-  children.push(
-    para(meta.join("  —  "), { alignment: AlignmentType.CENTER, after: 60 })
-  );
-  children.push(
-    para(`Tổng điểm: ${totalPoints(parts)} điểm`, {
-      italic: true,
-      alignment: AlignmentType.CENTER,
-      after: 240,
-    })
-  );
-
-  children.push(...(await buildQuestionParagraphs(parts, collector)));
-
-  // Trang đáp án riêng ở cuối.
-  if (includeSolutions) {
-    children.push(new Paragraph({ children: [new PageBreak()] }));
-    children.push(
-      new Paragraph({
-        children: [run("ĐÁP ÁN", { bold: true })],
-        heading: HeadingLevel.HEADING_1,
-        alignment: AlignmentType.CENTER,
-        spacing: { after: 240 },
-      })
-    );
-    children.push(...(await buildAnswerParagraphs(parts, collector)));
-  }
-
-  children.push(blankLine());
-  children.push(
-    para("----- HẾT -----", { alignment: AlignmentType.CENTER, before: 240 })
-  );
-
+async function packBlocks(children: Block[]): Promise<Buffer> {
   const doc = new Document({
     styles: {
       default: {
@@ -567,10 +620,114 @@ async function buildExamDocxInner(
         },
       },
     },
-    sections: [{ children }],
+    sections: [
+      {
+        properties: {
+          page: {
+            size: { width: 11906, height: 16838 }, // A4 (twips)
+            margin: { top: 1134, bottom: 1134, left: 1134, right: 1134 },
+          },
+        },
+        children,
+      },
+    ],
   });
-
   return Packer.toBuffer(doc);
+}
+
+/** Toàn bộ khối của một đề: đầu đề, dòng học sinh, câu hỏi, đáp án. */
+async function examBlocks(
+  exam: WordExportExam,
+  collector: MathTypeCollector | null
+): Promise<Block[]> {
+  const parts = exam.parts;
+  const includeSolutions = exam.includeSolutions ?? true;
+  const children: Block[] = [];
+
+  if (exam.schoolHeader?.trim()) {
+    children.push(
+      para(exam.schoolHeader.trim(), {
+        bold: true,
+        alignment: AlignmentType.CENTER,
+        after: 60,
+      })
+    );
+  }
+  children.push(
+    para(exam.examTitle?.trim() || "ĐỀ KIỂM TRA", {
+      bold: true,
+      alignment: AlignmentType.CENTER,
+      after: 60,
+    })
+  );
+  children.push(
+    para(
+      exam.title,
+      {
+        bold: true,
+        alignment: AlignmentType.CENTER,
+        after: 120,
+      },
+      collector
+    )
+  );
+  const meta: string[] = [`Môn: ${exam.subject}`, `Khối: ${exam.grade}`];
+  if (exam.durationMinutes) meta.push(`Thời gian: ${exam.durationMinutes} phút (không kể thời gian phát đề)`);
+  if (exam.code) meta.push(`Mã đề: ${exam.code}`);
+  children.push(
+    para(meta.join("  —  "), { alignment: AlignmentType.CENTER, after: 60 })
+  );
+  children.push(
+    para(`Tổng điểm: ${totalPoints(parts)} điểm`, {
+      italic: true,
+      alignment: AlignmentType.CENTER,
+      after: 120,
+    })
+  );
+  if (exam.studentHeader ?? true) {
+    children.push(
+      para(
+        "Trường: ....................................................    Lớp: ...................." +
+          (exam.code ? `    Mã đề: ${exam.code}` : ""),
+        { after: 60 }
+      )
+    );
+    children.push(
+      para(
+        "Họ và tên: ....................................................    Số báo danh: ....................",
+        { after: 180 }
+      )
+    );
+  }
+
+  children.push(...(await buildQuestionParagraphs(parts, collector)));
+
+  children.push(blankLine());
+  children.push(
+    para("----- HẾT -----", { alignment: AlignmentType.CENTER, before: 240 })
+  );
+
+  // Trang đáp án riêng ở cuối.
+  if (includeSolutions) {
+    children.push(new Paragraph({ children: [new PageBreak()] }));
+    children.push(
+      new Paragraph({
+        children: [run("ĐÁP ÁN", { bold: true })],
+        heading: HeadingLevel.HEADING_1,
+        alignment: AlignmentType.CENTER,
+        spacing: { after: 240 },
+      })
+    );
+    children.push(
+      ...(await buildAnswerParagraphs(
+        parts,
+        collector,
+        exam.includeExplanations ?? false
+      ))
+    );
+  }
+
+  return children;
 }
 
 // ---------------------------------------------------------------------------
