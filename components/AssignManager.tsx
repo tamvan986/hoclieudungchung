@@ -6,6 +6,7 @@ import {
   maxAttemptsLabel,
   toDatetimeLocalValue,
 } from "@/lib/exam-window";
+import { matchesSearch } from "@/lib/search-text";
 
 interface ExamItem {
   id: number;
@@ -127,11 +128,7 @@ export default function AssignManager() {
 
   const selectedExam = exams.find((e) => e.id === selectedExamId) ?? null;
   const selectedClass = classes.find((c) => c.id === selectedClassId) ?? null;
-  const filteredExams = exams.filter((e) =>
-    examSearch.trim()
-      ? e.title.toLowerCase().includes(examSearch.trim().toLowerCase())
-      : true
-  );
+  const filteredExams = exams.filter((e) => matchesSearch(e.title, examSearch));
 
   function pickExam(e: ExamItem) {
     setSelectedExamId(e.id);
@@ -271,7 +268,7 @@ export default function AssignManager() {
           className="input"
           value={examSearch}
           onChange={(e) => setExamSearch(e.target.value)}
-          placeholder="Tìm kiếm đề thi đã xuất bản..."
+          placeholder="🔍 Gõ tên đề để tìm nhanh (không dấu cũng được)..."
         />
         {exams.length === 0 && !loading ? (
           <p className="muted" style={{ marginTop: "0.5rem" }}>

@@ -2,6 +2,7 @@
 
 // Quản lý đề thi thử của giáo viên: tạo từ đề có sẵn, mở/đóng, xem kết quả.
 import Link from "next/link";
+import SearchableSelect from "./SearchableSelect";
 import { useCallback, useEffect, useState } from "react";
 import {
   fmtDateTimeVN,
@@ -247,23 +248,20 @@ export default function MockExamsManager() {
           hai mốc: bắt đầu + thời hạn làm bài, hoặc giờ đóng.
         </p>
         <label className="label">Chọn đề trong kho đề thi</label>
-        <select
-          className="select"
+        <SearchableSelect
           value={examId}
-          onChange={(e) => {
-            setExamId(e.target.value);
-            const ex = exams.find((x) => x.id === Number(e.target.value));
+          placeholder="🔍 Gõ tên đề để tìm nhanh (không dấu cũng được)..."
+          options={exams.map((e) => ({
+            value: String(e.id),
+            label: e.title,
+            hint: `${e.subject} — Khối ${e.grade}${e.status !== "published" ? " [chưa phát hành]" : ""}`,
+          }))}
+          onChange={(v) => {
+            setExamId(v);
+            const ex = exams.find((x) => x.id === Number(v));
             if (ex) setDuration(String(ex.durationMinutes));
           }}
-        >
-          <option value="">— Chọn đề —</option>
-          {exams.map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.title} ({e.subject} — Khối {e.grade})
-              {e.status !== "published" ? " [chưa phát hành]" : ""}
-            </option>
-          ))}
-        </select>
+        />
         <label className="label">Tên đề thi thử (để trống sẽ tự đặt)</label>
         <input
           className="input"

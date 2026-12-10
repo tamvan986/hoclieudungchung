@@ -1,9 +1,10 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import SearchableSelect from "@/components/SearchableSelect";
 interface Bucket { name: string; total: number; wrong: number; blank: number; wrongRate: number }
 interface Student { name:string; className:string; attempts:number; avgScore:number|null; tabExits:number; chapters:Bucket[]; levels:Bucket[]; weakChapters:Bucket[]; weakLevel:Bucket|null; group?:string }
 interface Pair { student:string; className:string; chapter:string; wrongRate:number; tutor:string; tutorCorrectRate:number; tutorGroup?:string; reason:string }
-interface Data { students?:Student[]; pairs?:Pair[]; attempts: number; totalAnswers: number; overallWrongRate: number; chapters: Bucket[]; levels: Bucket[]; types: Bucket[]; questions: { examTitle: string; part: string; num: number; chapter: string; level: string; text: string; total: number; wrong: number; wrongRate: number }[]; recommendations: string[]; classes: { id: number; name: string }[]; exams: { id: number; title: string }[]; tabFlags: { studentName: string; className: string; examTitle: string; count: number }[] }
+interface Data { sourceExams?: { title: string; attempts: number }[]; students?:Student[]; pairs?:Pair[]; attempts: number; totalAnswers: number; overallWrongRate: number; chapters: Bucket[]; levels: Bucket[]; types: Bucket[]; questions: { examTitle: string; part: string; num: number; chapter: string; level: string; text: string; total: number; wrong: number; wrongRate: number }[]; recommendations: string[]; classes: { id: number; name: string }[]; exams: { id: number; title: string }[]; tabFlags: { studentName: string; className: string; examTitle: string; count: number }[] }
 function Table({ title, rows }: { title: string; rows: Bucket[] }) {
   return <div className="card"><h2>{title}</h2><table><thead><tr><th>Nội dung</th><th>Lượt trả lời</th><th>Sai</th><th>Bỏ trống</th><th>Tỉ lệ sai</th></tr></thead>
   <tbody>{rows.map(r => <tr key={r.name}><td>{r.name}</td><td>{r.total}</td><td>{r.wrong}</td><td>{r.blank}</td><td><strong style={{ color: r.wrongRate >= 60 ? "#dc2626" : r.wrongRate >= 40 ? "#d97706" : undefined }}>{r.wrongRate}%</strong></td></tr>)}</tbody></table></div>;
@@ -18,15 +19,17 @@ export default function AnalyticsPage() {
   useEffect(() => { void load(); }, [load]);
   return <div>
     <h1>📊 Thống kê nội dung học sinh sai nhiều</h1>
-    <p>Tổng hợp từ bài nộp phòng thi và thi thử. Nhãn chương/mức độ lấy từ ngân hàng câu hỏi, câu chưa gắn nhãn hệ thống tự đoán theo nội dung — thầy rà lại trước khi kết luận.</p>
+    <p>Tổng hợp từ bài nộp phòng thi và thi thử của các đề liệt kê ngay dưới đây. Nhãn chương ưu tiên lấy từ ngân hàng câu hỏi; câu chưa có nhãn chỉ được gắn chương khi nội dung có từ khóa rõ ràng, còn lại để “Chưa phân loại” chứ không đoán bừa — thầy rà lại trước khi kết luận.</p>
     <div className="card" style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
       <label>Lớp <select value={classId} onChange={e => setClassId(e.target.value)}><option value="">Tất cả lớp</option>{data?.classes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-      <label>Đề <select value={examId} onChange={e => setExamId(e.target.value)}><option value="">Tất cả đề</option>{data?.exams.map(e => <option key={e.id} value={e.id}>{e.title}</option>)}</select></label>
+      <label style={{display:"flex",alignItems:"center",gap:8,flex:1,minWidth:320}}>🔍 Đề <SearchableSelect value={examId} onChange={setExamId} emptyLabel="Tất cả đề (gộp mọi đề đã có bài nộp)" placeholder="Gõ tên đề để tìm nhanh (không dấu cũng được)..." options={(data?.exams??[]).map(e=>({value:String(e.id),label:e.title}))} /></label>
+      {(classId || examId) && <button onClick={() => { setClassId(""); setExamId(""); setSel(null); }}>✕ Xóa lọc, xem tất cả</button>}
       <button onClick={() => window.print()}>🖨 In / Lưu PDF thống kê</button>
     </div>
     {err && <p className="alert alert-error">{err}</p>}
     {data && <>
       <div className="card"><strong>{data.attempts}</strong> bài nộp · <strong>{data.totalAnswers}</strong> lượt trả lời · tỉ lệ sai chung <strong>{data.overallWrongRate}%</strong>
+        <p>📄 Dữ liệu lấy từ {(data.sourceExams ?? []).length} đề: {(data.sourceExams ?? []).length ? (data.sourceExams ?? []).map(e => `${e.title} (${e.attempts} bài nộp)`).join("; ") : "chưa có bài nộp nào"}. Muốn xem riêng một đề, gõ tên đề ở ô tìm kiếm phía trên.</p>
         <h2>🎯 Nội dung cần ôn trong lớp</h2><ul>{data.recommendations.map((r, i) => <li key={i}>{r}</li>)}</ul></div>
       <Table title="Sai nhiều theo chương/nội dung" rows={data.chapters} />
       <Table title="Sai nhiều theo mức độ" rows={data.levels} />

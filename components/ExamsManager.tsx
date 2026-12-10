@@ -417,12 +417,20 @@ export default function ExamsManager() {
 
       <div className="card">
         <div className="form-row">
-          <input
-            className="input"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Tìm kiếm theo tên đề thi..."
-          />
+          <div style={{ position: "relative", flex: 2 }}>
+            <input
+              className="input"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="🔍 Gõ tên đề để tìm nhanh (không dấu cũng được, VD: lang giang)..."
+            />
+            {q && (
+              <button className="btn btn-sm" onClick={() => setQ("")}
+                style={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)" }}>
+                ✕ Xóa tìm
+              </button>
+            )}
+          </div>
           <select className="select" value={subject} onChange={(e) => setSubject(e.target.value)}>
             <option value="">Tất cả môn</option>
             {SUBJECTS.map((s) => (
@@ -447,6 +455,9 @@ export default function ExamsManager() {
         </div>
       </div>
 
+      {q.trim() && !loading && (
+        <p className="muted">Tìm thấy <strong>{exams.length}</strong> đề khớp “{q.trim()}”.</p>
+      )}
       {loading ? (
         <p className="muted">Đang tải...</p>
       ) : exams.length === 0 ? (

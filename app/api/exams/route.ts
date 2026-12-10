@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { and, desc, eq, ilike, ne, sql } from "drizzle-orm";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { exams, teachers } from "@/lib/db/schema";
 import {
   emptyParts,
@@ -12,6 +12,7 @@ import {
   requireDb,
   requireTeacher,
 } from "@/lib/api-helpers";
+import { matchesSearch } from "@/lib/search-text";
 
 export const dynamic = "force-dynamic";
 
@@ -58,7 +59,7 @@ export async function GET(req: Request) {
         ? and(eq(exams.shared, true), ne(exams.teacherId, session.id))
         : eq(exams.teacherId, session.id),
     ];
-    if (q) conds.push(ilike(exams.title, `%${q}%`));
+    // q lọc không dấu ở dưới (matchesSearch), không dùng ilike vì nhạy dấu tiếng Việt.
     if (subject) conds.push(eq(exams.subject, subject));
     if (grade) conds.push(eq(exams.grade, grade));
     if (status) conds.push(eq(exams.status, status));
@@ -95,7 +96,7 @@ export async function GET(req: Request) {
       .where(and(...conds))
       .orderBy(desc(exams.updatedAt));
     return NextResponse.json({
-      exams: rows.map((e) => ({
+      exams: rows.filter((e) => matchesSearch(e.title, q)).map((e) => ({
         id: e.id,
         title: e.title,
         subject: e.subject,
