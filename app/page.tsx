@@ -39,7 +39,7 @@ export default async function HomePage() {
               Đăng ký dùng thử 5 lượt AI miễn phí
             </Link>
             <a href="#phong-thi" className="btn">
-              Vào lớp thi bằng mã PIN
+              Vào lớp của em bằng mã PIN
             </a>
             <Link href="/thi-thu" className="btn">
               Đề thi thử

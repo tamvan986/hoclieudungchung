@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Header from "@/components/Header";
 import "./globals.css";
 
@@ -6,7 +6,12 @@ export const metadata: Metadata = {
   title: "Kho Đề Thầy Tâm — Kiểm tra & Chấm tự luận AI",
   description:
     "Số hóa đề thi Toán từ PDF, Ảnh, Word; tổ chức kho đề thầy Tâm cho học sinh và chấm tự luận bằng AI.",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "Lớp của em", statusBarStyle: "default" },
+  icons: { apple: "/icon-192.png" },
 };
+
+export const viewport: Viewport = { themeColor: "#2563eb" };
 
 export default function RootLayout({
   children,

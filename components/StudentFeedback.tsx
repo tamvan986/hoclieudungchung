@@ -58,6 +58,10 @@ export default function StudentFeedback() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (data && location.hash === "#de-on-luyen") document.getElementById("de-on-luyen")?.scrollIntoView({ behavior: "smooth" });
+  }, [data]);
+
   if (!data) return (
     <div>
       <h2>💬 Hộp thư phản hồi của thầy</h2>
@@ -106,7 +110,7 @@ export default function StudentFeedback() {
         ? <p className="muted">Chưa có chương nào em sai nhiều. Cố gắng giữ phong độ nhé!</p>
         : <ul>{data.weakChapters.map((w) => <li key={w.name}><strong>{w.name}</strong> — sai {w.wrongRate}% ({w.wrong}/{w.total} lượt). {w.suggestion}</li>)}</ul>}
 
-      <h3>📚 Đề luyện tập gợi ý cho em</h3>
+      <h3 id="de-on-luyen">📚 Đề ôn luyện gợi ý cho em</h3>
       {data.suggestedExams.length === 0
         ? <p className="muted">Chưa có đề nào khớp chương cần ôn. Em hỏi thầy để được giao đề luyện nhé.</p>
         : data.suggestedExams.map((e) => (
@@ -137,7 +141,7 @@ export default function StudentFeedback() {
           )}
         </div>
       ))}
-      <p><Link className="btn" href="/thi">🔑 Về trang Vào lớp thi</Link>{" "}
+      <p><Link className="btn" href="/thi">🔑 Về trang Vào lớp của em</Link>{" "}
         <Link className="btn" href="/cay-hanh-phuc">🌳 Cây Hạnh Phúc của em</Link></p>
     </div>
   );

@@ -10,7 +10,7 @@ export default async function Header() {
   const publicItems: NavItem[] = [
     { href: "/", label: "Trang chủ", icon: "🏠" },
     { href: "/hoc-lieu", label: "Kho học liệu", icon: "📚" },
-    { href: "/thi", label: "Vào lớp thi", icon: "🔑" },
+    { href: "/thi", label: "Vào lớp của em", icon: "🔑" },
     { href: "/thi-thu", label: "Thi thử", icon: "⏱️" },
   ];
   const groups: NavGroup[] = session

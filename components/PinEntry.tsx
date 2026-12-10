@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { fmtDateTimeVN, maxAttemptsLabel } from "@/lib/exam-window";
+import InstallGuide from "@/components/InstallGuide";
 
 interface OpenRoom {
   code: string;
@@ -30,6 +31,28 @@ export default function PinEntry() {
   const [rooms, setRooms] = useState<OpenRoom[] | null>(null);
   const [roster, setRoster] = useState<{ id: number; name: string; stt: number }[]>([]);
   const [unread, setUnread] = useState<number | null>(null);
+  const [studentId, setStudentId] = useState(0);
+
+  function saveSession(id: number) {
+    sessionStorage.setItem("pts-feedback-pin", pin);
+    sessionStorage.setItem("pts-feedback-student", String(id));
+  }
+
+  async function chooseStudent(id: number) {
+    setStudentId(id);
+    setUnread(null);
+    if (!id) return;
+    saveSession(id);
+    try {
+      const r = await fetch("/api/feedback/student", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin, studentId: id }),
+      });
+      const j = await r.json().catch(() => ({}));
+      setUnread(typeof j.unread === "number" ? j.unread : null);
+    } catch { setUnread(null); }
+  }
 
   async function enter() {
     if (pin.length < 4) return;
@@ -60,9 +83,38 @@ export default function PinEntry() {
   if (rooms !== null) {
     return (
       <div>
-        <h2>
-          Lớp {className} — chọn phòng thi
-        </h2>
+        <h2>🏫 Lớp {className} — lớp của em</h2>
+        <p className="muted">
+          Em chọn tên của mình trước, rồi bấm vào mục em muốn xem. Không cần
+          vào thi mới xem được quá trình của mình đâu nhé!
+        </p>
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center", marginBottom: "0.75rem" }}>
+          <select className="select" value={studentId || ""} onChange={(e) => void chooseStudent(Number(e.target.value))}>
+            <option value="">— Em là ai? Chọn tên của em —</option>
+            {roster.map((s) => <option key={s.id} value={s.id}>{s.stt}. {s.name}</option>)}
+          </select>
+          <InstallGuide />
+        </div>
+        {!studentId && <p className="alert alert-warn">Em chọn tên của mình ở ô trên để xem Cây Hạnh Phúc, nhận xét của thầy và đề ôn luyện của riêng em nhé.</p>}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: "0.6rem", marginBottom: "1rem" }}>
+          <a className="card" href="#phong-thi-mo" style={{ textDecoration: "none", textAlign: "center", padding: "1rem 0.5rem" }}>
+            <div style={{ fontSize: "2rem" }}>📝</div><strong>Làm bài thi</strong>
+            <div className="muted" style={{ fontSize: "0.85rem" }}>{rooms.length ? `${rooms.length} phòng thi của lớp` : "Chưa có phòng đang mở"}</div>
+          </a>
+          <Link className="card" href="/cay-hanh-phuc" onClick={(e) => { if (!studentId) { e.preventDefault(); alert("Em chọn tên của mình trước nhé!"); } else saveSession(studentId); }} style={{ textDecoration: "none", textAlign: "center", padding: "1rem 0.5rem" }}>
+            <div style={{ fontSize: "2rem" }}>🌳</div><strong>Cây Hạnh Phúc của em</strong>
+            <div className="muted" style={{ fontSize: "0.85rem" }}>Em đang ở giai đoạn nào?</div>
+          </Link>
+          <Link className="card" href="/phan-hoi" onClick={(e) => { if (!studentId) { e.preventDefault(); alert("Em chọn tên của mình trước nhé!"); } else saveSession(studentId); }} style={{ textDecoration: "none", textAlign: "center", padding: "1rem 0.5rem" }}>
+            <div style={{ fontSize: "2rem" }}>💬</div><strong>Nhận xét của thầy</strong>
+            <div className="muted" style={{ fontSize: "0.85rem" }}>{unread !== null && unread > 0 ? `🔴 ${unread} nhận xét mới!` : unread === 0 ? "Chưa có nhận xét mới" : "Xem thầy nhắn gì cho em"}</div>
+          </Link>
+          <Link className="card" href="/phan-hoi#de-on-luyen" onClick={(e) => { if (!studentId) { e.preventDefault(); alert("Em chọn tên của mình trước nhé!"); } else saveSession(studentId); }} style={{ textDecoration: "none", textAlign: "center", padding: "1rem 0.5rem" }}>
+            <div style={{ fontSize: "2rem" }}>📚</div><strong>Đề ôn luyện</strong>
+            <div className="muted" style={{ fontSize: "0.85rem" }}>Đề gợi ý theo phần em hay sai</div>
+          </Link>
+        </div>
+        <h3 id="phong-thi-mo">📝 Làm bài thi — phòng thi của lớp {className}</h3>
         {rooms.length === 0 ? (
           <p className="alert alert-warn">
             Lớp {className} hiện chưa có phòng thi nào đang mở. Em chờ giáo
@@ -121,34 +173,13 @@ export default function PinEntry() {
             </tbody>
           </table>
         )}
-        <div className="card" style={{ marginTop: "0.75rem" }}>
-          <strong>💬 Hộp thư phản hồi của thầy</strong>
-          <p className="muted">Chọn tên của em để xem có nhận xét mới không, rồi vào xem chương cần ôn, câu sai và đề luyện gợi ý.</p>
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
-            <select className="select" defaultValue="" onChange={async (e) => {
-              const id = Number(e.target.value); if (!id) return;
-              sessionStorage.setItem("pts-feedback-pin", pin);
-              sessionStorage.setItem("pts-feedback-student", String(id));
-              try {
-                const r = await fetch("/api/feedback/student", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin, studentId: id }) });
-                const j = await r.json().catch(() => ({}));
-                setUnread(typeof j.unread === "number" ? j.unread : null);
-              } catch { setUnread(null); }
-            }}>
-              <option value="">— Chọn tên của em —</option>
-              {roster.map((s) => <option key={s.id} value={s.id}>{s.stt}. {s.name}</option>)}
-            </select>
-            <Link className="btn btn-primary" href="/phan-hoi">
-              Xem phản hồi{unread !== null && unread > 0 ? ` (${unread} mới 🔴)` : unread === 0 ? " (không có mới)" : ""}
-            </Link>
-            <Link className="btn" href="/cay-hanh-phuc">🌳 Cây Hạnh Phúc</Link>
-          </div>
-        </div>
         <div style={{ marginTop: "0.75rem" }}>
           <button
             className="btn"
             onClick={() => {
               setRooms(null);
+              setStudentId(0);
+              setUnread(null);
               setPin("");
               setClassName("");
               setError("");
@@ -163,11 +194,13 @@ export default function PinEntry() {
 
   return (
     <div>
-      <h2>Vào lớp thi</h2>
+      <h2>🏫 Vào lớp của em</h2>
       <p className="muted">
-        Em chỉ cần nhập <strong>mã PIN vào lớp</strong> giáo viên đã cho.
-        Hệ thống tự tìm đúng lớp và phòng thi của em, rồi em chọn tên của
-        mình trong danh sách lớp.
+        Em chỉ cần nhập <strong>mã PIN vào lớp</strong> giáo viên đã cho,
+        chọn tên của mình là vào được lớp của em: làm bài thi, xem{" "}
+        <strong>Cây Hạnh Phúc của em</strong>, <strong>nhận xét của thầy</strong>{" "}
+        và <strong>đề ôn luyện</strong> — không cần vào thi mới xem được quá
+        trình của mình.
       </p>
       {error && <p className="alert alert-error">{error}</p>}
       <label className="label" htmlFor="pinEntry">
@@ -196,16 +229,15 @@ export default function PinEntry() {
           onClick={() => void enter()}
           disabled={loading || pin.length < 4}
         >
-          {loading ? "Đang kiểm tra…" : "Vào lớp"}
+          {loading ? "Đang kiểm tra…" : "Vào lớp của em"}
         </button>
       </div>
-      <p style={{ marginTop: "1rem" }}>
-        <Link className="btn" href="/cay-hanh-phuc">
-          🌳 Xem Cây Hạnh Phúc của lớp (cùng mã PIN này)
-        </Link>{" "}
-        <Link className="btn" href="/phan-hoi">
-          💬 Hộp thư phản hồi của thầy (cùng mã PIN này)
-        </Link>
+      <p style={{ marginTop: "1rem", display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+        <InstallGuide />
+      </p>
+      <p className="muted" style={{ fontSize: "0.9rem" }}>
+        Không cần cài app: mở trình duyệt điện thoại vào trang này là dùng
+        được. Bấm “Thêm vào màn hình chính” để có biểu tượng mở một chạm như app.
       </p>
     </div>
   );

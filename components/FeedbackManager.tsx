@@ -33,7 +33,7 @@ export default function FeedbackManager() {
     <div>
       <div className="card">
         <h2>💬 Viết nhận xét gửi học sinh</h2>
-        <p className="muted">Học sinh vào <strong>Vào lớp thi → nhập PIN → chọn tên → Hộp thư phản hồi</strong> sẽ thấy nhận xét của thầy, chương cần ôn, câu sai và đề luyện gợi ý. Nhận xét riêng chỉ em đó thấy.</p>
+        <p className="muted">Học sinh vào <strong>Vào lớp của em → nhập PIN → chọn tên → Nhận xét của thầy</strong> sẽ thấy nhận xét của thầy, chương cần ôn, câu sai và đề luyện gợi ý. Nhận xét riêng chỉ em đó thấy.</p>
         <FeedbackComposer onSent={() => void load()} />
       </div>
       <div className="card">
