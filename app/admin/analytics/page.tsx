@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import SearchableSelect from "@/components/SearchableSelect";
+import FeedbackComposer from "@/components/FeedbackComposer";
 interface Bucket { name: string; total: number; wrong: number; blank: number; wrongRate: number }
 interface Student { name:string; className:string; attempts:number; avgScore:number|null; tabExits:number; chapters:Bucket[]; levels:Bucket[]; weakChapters:Bucket[]; weakLevel:Bucket|null; group?:string }
 interface Pair { student:string; className:string; chapter:string; wrongRate:number; tutor:string; tutorCorrectRate:number; tutorGroup?:string; reason:string }
@@ -50,6 +51,8 @@ export default function AnalyticsPage() {
         {(data.pairs??[]).filter(x=>x.student===sel.name&&x.className===sel.className).length
           ?<ul>{(data.pairs??[]).filter(x=>x.student===sel.name&&x.className===sel.className).map((x,i)=><li key={i}><strong>{x.tutor}</strong> kèm chương {x.chapter} — {x.reason}</li>)}</ul>
           :<p>Chưa tìm được bạn cùng lớp mạnh rõ ở chương yếu (đúng ≥70%); thầy kèm trực tiếp hoặc giao bài luyện theo chương.</p>}
+        <h3>💬 Viết nhận xét gửi {sel.name}</h3>
+        <FeedbackComposer key={sel.name+sel.className} presetClassName={sel.className} presetStudentName={sel.name} presetWeak={sel.weakChapters.map(c=>c.name).join("; ")} />
         <button onClick={()=>setSel(null)}>Đóng chi tiết</button></div>}
       <div className="card"><h2>🤝 Đề xuất cặp bạn kèm bạn</h2>
         {(data.pairs??[]).length?<><table><thead><tr><th>Học sinh cần kèm</th><th>Lớp</th><th>Chương yếu</th><th>Sai</th><th>Bạn kèm</th><th>Đúng chương này</th><th>Nhóm Cây</th></tr></thead>

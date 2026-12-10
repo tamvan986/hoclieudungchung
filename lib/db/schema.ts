@@ -266,3 +266,30 @@ export const cayStageHistory = pgTable("cay_hanh_phuc_stage_history", {
   eligible: boolean("eligible").notNull().default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
+
+// ---------- Phản hồi giáo viên -> học sinh (12/2026) ----------
+export const teacherFeedback = pgTable("teacher_feedback", {
+  id: serial("id").primaryKey(),
+  teacherId: integer("teacher_id").notNull().references(() => teachers.id, { onDelete: "cascade" }),
+  classId: integer("class_id").notNull().references(() => classes.id, { onDelete: "cascade" }),
+  /** null = gửi cả lớp; có giá trị = gửi riêng một học sinh. */
+  studentId: integer("student_id").references(() => students.id, { onDelete: "cascade" }),
+  studentName: varchar("student_name", { length: 128 }).notNull().default(""),
+  /** Bài nộp gắn kèm nhận xét (nếu viết từ trang kết quả). */
+  submissionId: integer("submission_id").references(() => submissions.id, { onDelete: "set null" }),
+  examTitle: varchar("exam_title", { length: 256 }).notNull().default(""),
+  /** Chương yếu gợi ý ôn, cách nhau bằng dấu ; */
+  weakChapters: text("weak_chapters").notNull().default(""),
+  /** Đề thầy đính kèm để học sinh luyện tập/ôn lại. */
+  recommendedExamId: integer("recommended_exam_id").references(() => exams.id, { onDelete: "set null" }),
+  message: text("message").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const teacherFeedbackReads = pgTable("teacher_feedback_reads", {
+  id: serial("id").primaryKey(),
+  feedbackId: integer("feedback_id").notNull().references(() => teacherFeedback.id, { onDelete: "cascade" }),
+  studentId: integer("student_id").notNull().references(() => students.id, { onDelete: "cascade" }),
+  readAt: timestamp("read_at").notNull().defaultNow(),
+});

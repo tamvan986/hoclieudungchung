@@ -58,6 +58,7 @@ interface SubmitResult {
   maxAttempts: number;
   durationSeconds: number | null;
   submittedAt: string;
+  wrong?: { part: string; num: number; question: string; chapter: string; yours: string; correct: string; explanation: string }[];
 }
 
 type Step = "pin" | "pick" | "confirm" | "exam" | "done";
@@ -471,6 +472,23 @@ export default function StudentExam({
           {new Date(result.submittedAt).toLocaleString("vi-VN", {
             timeZone: "Asia/Saigon",
           })}
+        </p>
+        {result.wrong && result.wrong.length > 0 && (
+          <details className="card">
+            <summary><strong>📝 Xem {result.wrong.length} câu em làm sai/bỏ trống và lời giải</strong></summary>
+            {result.wrong.map((w, i) => (
+              <div key={i} style={{ borderTop: "1px solid #e5e7eb", padding: "0.6rem 0" }}>
+                <strong>{w.part} câu {w.num}</strong> <span className="muted">({w.chapter})</span>
+                <MathText text={w.question} />
+                <div>Em chọn: <span style={{ color: "#dc2626" }}><MathText text={w.yours} /></span></div>
+                <div>Đáp án đúng: <strong style={{ color: "#16a34a" }}><MathText text={w.correct} /></strong></div>
+                {w.explanation && <div className="muted">Lời giải: <MathText text={w.explanation} /></div>}
+              </div>
+            ))}
+          </details>
+        )}
+        <p>
+          <Link className="btn btn-primary" href="/phan-hoi">💬 Hộp thư phản hồi của thầy — xem nhận xét, phần cần ôn và đề luyện gợi ý</Link>
         </p>
         <p className="muted">
           {result.maxAttempts === 0 || result.attemptsUsed < result.maxAttempts

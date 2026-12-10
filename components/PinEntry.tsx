@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 
 // Cửa vào duy nhất của học sinh: nhập mã PIN vào lớp, hệ thống tự tìm lớp
 // và các phòng thi đang mở của lớp đó. Một phòng -> vào thẳng; nhiều phòng
@@ -27,6 +28,8 @@ export default function PinEntry() {
   const [error, setError] = useState("");
   const [className, setClassName] = useState("");
   const [rooms, setRooms] = useState<OpenRoom[] | null>(null);
+  const [roster, setRoster] = useState<{ id: number; name: string; stt: number }[]>([]);
+  const [unread, setUnread] = useState<number | null>(null);
 
   async function enter() {
     if (pin.length < 4) return;
@@ -45,11 +48,7 @@ export default function PinEntry() {
       }
       const list = (json.rooms ?? []) as OpenRoom[];
       setClassName(json.className ?? "");
-      if (list.length === 1) {
-        // Một phòng duy nhất: vào thẳng, khỏi chọn.
-        router.push(`/thi/${encodeURIComponent(list[0].code)}`);
-        return;
-      }
+      setRoster(json.roster ?? []);
       setRooms(list);
     } catch {
       setError("Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.");
@@ -122,6 +121,29 @@ export default function PinEntry() {
             </tbody>
           </table>
         )}
+        <div className="card" style={{ marginTop: "0.75rem" }}>
+          <strong>💬 Hộp thư phản hồi của thầy</strong>
+          <p className="muted">Chọn tên của em để xem có nhận xét mới không, rồi vào xem chương cần ôn, câu sai và đề luyện gợi ý.</p>
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+            <select className="select" defaultValue="" onChange={async (e) => {
+              const id = Number(e.target.value); if (!id) return;
+              sessionStorage.setItem("pts-feedback-pin", pin);
+              sessionStorage.setItem("pts-feedback-student", String(id));
+              try {
+                const r = await fetch("/api/feedback/student", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin, studentId: id }) });
+                const j = await r.json().catch(() => ({}));
+                setUnread(typeof j.unread === "number" ? j.unread : null);
+              } catch { setUnread(null); }
+            }}>
+              <option value="">— Chọn tên của em —</option>
+              {roster.map((s) => <option key={s.id} value={s.id}>{s.stt}. {s.name}</option>)}
+            </select>
+            <Link className="btn btn-primary" href="/phan-hoi">
+              Xem phản hồi{unread !== null && unread > 0 ? ` (${unread} mới 🔴)` : unread === 0 ? " (không có mới)" : ""}
+            </Link>
+            <Link className="btn" href="/cay-hanh-phuc">🌳 Cây Hạnh Phúc</Link>
+          </div>
+        </div>
         <div style={{ marginTop: "0.75rem" }}>
           <button
             className="btn"
@@ -178,9 +200,12 @@ export default function PinEntry() {
         </button>
       </div>
       <p style={{ marginTop: "1rem" }}>
-        <a className="btn" href="/cay-hanh-phuc">
+        <Link className="btn" href="/cay-hanh-phuc">
           🌳 Xem Cây Hạnh Phúc của lớp (cùng mã PIN này)
-        </a>
+        </Link>{" "}
+        <Link className="btn" href="/phan-hoi">
+          💬 Hộp thư phản hồi của thầy (cùng mã PIN này)
+        </Link>
       </p>
     </div>
   );

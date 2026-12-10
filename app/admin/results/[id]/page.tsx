@@ -6,6 +6,7 @@ import { getDb, isDbConfigured } from "@/lib/db";
 import { classes, exams, rooms, submissions } from "@/lib/db/schema";
 import { scoreSubmission } from "@/lib/scoring";
 import { MathText } from "@/components/Katex";
+import FeedbackComposer from "@/components/FeedbackComposer";
 import { PART_TITLES, tfScoringLabel, type EssayScores } from "@/lib/exam-types";
 import { fmtDateTimeVN, fmtDurationSeconds } from "@/lib/exam-window";
 
@@ -289,6 +290,11 @@ export default async function ResultDetailPage({
       )}
       {query.aiError && <p className="alert alert-error">{query.aiError}</p>}
 
+      <div className="card">
+        <h2>💬 Nhận xét gửi học sinh này</h2>
+        <p className="muted">Nhận xét gắn với bài nộp này; chương câu sai tự điền, thầy đính kèm thêm đề luyện nếu muốn. Học sinh thấy trong hộp thư phản hồi.</p>
+        <FeedbackComposer presetClassName={className} presetStudentName={sub.studentName.replace(/ \(STT \d+\)$/, "")} submissionId={sub.id} />
+      </div>
       <div className="card">
         <p>
           Học sinh: <strong>{sub.studentName}</strong> — Lớp{" "}

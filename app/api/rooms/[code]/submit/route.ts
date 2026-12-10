@@ -5,6 +5,7 @@ import { classes, exams, rooms, submissions } from "@/lib/db/schema";
 import { checkClassPin, pickRosterStudent } from "@/lib/room-access";
 import { hashString, unshuffleStudentAnswers } from "@/lib/shuffle";
 import { scoreSubmission } from "@/lib/scoring";
+import { wrongReview } from "@/lib/feedback";
 import { studentKey } from "@/lib/mock";
 import { attemptDeadline, canStartAttempt } from "@/lib/exam-window";
 import type { StudentAnswers } from "@/lib/exam-types";
@@ -218,5 +219,6 @@ export async function POST(
     maxAttempts: room.maxAttempts,
     durationSeconds,
     submittedAt: row?.submittedAt ?? now,
+    wrong: wrongReview(exam.parts, originalAnswers),
   });
 }
