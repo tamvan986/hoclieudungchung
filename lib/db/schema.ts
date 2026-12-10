@@ -202,3 +202,63 @@ export const questions = pgTable("questions", {
   shared: boolean("shared").notNull().default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
+
+// ---------- Cây Hạnh Phúc: tiêu chí gốc + ghi chú (12/2026) ----------
+export const cayEvents = pgTable("cay_hanh_phuc_events", {
+  id: serial("id").primaryKey(),
+  studentId: integer("student_id").notNull()
+    .references(() => students.id, { onDelete: "cascade" }),
+  classId: integer("class_id").notNull()
+    .references(() => classes.id, { onDelete: "cascade" }),
+  teacherId: integer("teacher_id").notNull()
+    .references(() => teachers.id, { onDelete: "cascade" }),
+  /** 'pos' = tiêu chí tích cực, 'neg' = tiêu chí cần cải thiện (file gốc). */
+  type: varchar("type", { length: 8 }).notNull(),
+  critId: integer("crit_id").notNull(),
+  name: varchar("name", { length: 256 }).notNull(),
+  points: integer("points").notNull(),
+  eventDate: varchar("event_date", { length: 10 }).notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const cayStudentNotes = pgTable("cay_hanh_phuc_student_notes", {
+  studentId: integer("student_id").primaryKey()
+    .references(() => students.id, { onDelete: "cascade" }),
+  classId: integer("class_id").notNull()
+    .references(() => classes.id, { onDelete: "cascade" }),
+  note: text("note").notNull().default(""),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const cayGroupNotes = pgTable("cay_hanh_phuc_group_notes", {
+  id: serial("id").primaryKey(),
+  classId: integer("class_id").notNull()
+    .references(() => classes.id, { onDelete: "cascade" }),
+  groupName: varchar("group_name", { length: 32 }).notNull(),
+  note: text("note").notNull().default(""),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const caySettings = pgTable("cay_hanh_phuc_settings", {
+  classId: integer("class_id").primaryKey()
+    .references(() => classes.id, { onDelete: "cascade" }),
+  scoreWeight: numeric("score_weight", { precision: 4, scale: 2 }).notNull().default("1"),
+  criteriaWeight: numeric("criteria_weight", { precision: 4, scale: 2 }).notNull().default("0.6"),
+  eps: numeric("eps", { precision: 4, scale: 2 }).notNull().default("0.8"),
+  minPts: integer("min_pts").notNull().default(3),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const cayStageHistory = pgTable("cay_hanh_phuc_stage_history", {
+  id: serial("id").primaryKey(),
+  studentId: integer("student_id").notNull()
+    .references(() => students.id, { onDelete: "cascade" }),
+  classId: integer("class_id").notNull()
+    .references(() => classes.id, { onDelete: "cascade" }),
+  month: varchar("month", { length: 7 }).notNull(),
+  fromStage: integer("from_stage").notNull(),
+  toStage: integer("to_stage").notNull(),
+  points: integer("points").notNull(),
+  eligible: boolean("eligible").notNull().default(false),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
