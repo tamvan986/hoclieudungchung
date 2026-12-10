@@ -447,14 +447,43 @@ export default function CayHanhPhucManager() {
         )}
         {fastMode === "grid" && (
           <div style={{ overflowX: "auto" }}>
-            <p className="muted">Tích các ô thường chấm trong buổi học, xong bấm lưu tất cả một lần.</p>
+            <p className="muted">
+              Tích các ô thường chấm trong buổi học, xong bấm lưu tất cả một lần.
+              <strong> Bấm vào tiêu đề cột để tích/bỏ tích cả cột</strong> cho toàn lớp.
+            </p>
             <table className="tbl">
               <thead><tr><th>STT</th><th>Họ và tên</th>
-                {GRID_CRIT.map((c) => (
-                  <th key={`${c.type}:${c.id}`} title={c.name}>
-                    {c.short}<br /><span style={{ color: c.points > 0 ? "#16a34a" : "#dc2626" }}>
-                      {c.points > 0 ? "+" : ""}{c.points}</span>
-                  </th>))}
+                {GRID_CRIT.map((c) => {
+                  const colKeys = tree.map((s) => `${s.id}:${c.type}:${c.id}`);
+                  const checkedCount = colKeys.filter((k) => gridChecked.has(k)).length;
+                  const allChecked = tree.length > 0 && checkedCount === tree.length;
+                  return (
+                    <th key={`${c.type}:${c.id}`} title={`${c.name} — bấm để ${allChecked ? "bỏ tích" : "tích"} cả cột`}>
+                      <button type="button"
+                        aria-pressed={allChecked}
+                        aria-label={`${allChecked ? "Bỏ tích" : "Tích"} cả cột ${c.name} (${checkedCount}/${tree.length} em)`}
+                        onClick={() => setGridChecked((prev) => {
+                          const next = new Set(prev);
+                          if (allChecked) colKeys.forEach((k) => next.delete(k));
+                          else colKeys.forEach((k) => next.add(k));
+                          return next;
+                        })}
+                        style={{
+                          width: "100%", cursor: "pointer", font: "inherit", fontWeight: 700,
+                          color: "inherit", textTransform: "inherit", letterSpacing: "inherit",
+                          background: allChecked ? "#dcfce7" : checkedCount > 0 ? "#fef9c3" : "transparent",
+                          border: `1px dashed ${allChecked ? "#16a34a" : "#94a3b8"}`,
+                          borderRadius: 8, padding: "6px 4px",
+                        }}>
+                        {allChecked ? "☑" : checkedCount > 0 ? "▣" : "☐"} {c.short}
+                        <br /><span style={{ color: c.points > 0 ? "#16a34a" : "#dc2626" }}>
+                          {c.points > 0 ? "+" : ""}{c.points}</span>
+                        <br /><span className="muted" style={{ fontWeight: 400, textTransform: "none" }}>
+                          {checkedCount}/{tree.length} em · bấm cả cột</span>
+                      </button>
+                    </th>
+                  );
+                })}
               </tr></thead>
               <tbody>
                 {tree.map((s) => (
