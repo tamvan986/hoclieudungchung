@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   buildTree, currentMonth, DEFAULT_WEIGHTS, GROUP_COLORS, NEG_CRIT, normalizeName,
-  POS_CRIT, STAGES, type ClusterWeights, type GroupName, type StudentScores,
+  hasCertificate, POS_CRIT, STAGES, type ClusterWeights, type GroupName, type StudentScores,
 } from "@/lib/cay-hanh-phuc";
 import { Scatter, TreeVisual } from "@/components/CayHanhPhucTree";
 import { CertificateView, printCertificate, type CertificateData } from "@/components/CayHanhPhucCertificate";
@@ -154,6 +154,7 @@ export default function CayHanhPhucManager() {
         gốc Cây Hạnh Phúc (18 tiêu chí tích cực, 11 tiêu chí cần cải thiện). Giai đoạn cây theo điểm tháng
         (Hạt mầm → Trái ở 30 điểm); đạt từ 30 điểm, vi phạm cần cải thiện không quá 1 lần và không vi phạm
         “Không trung thực trong thi” thì đủ điều kiện <strong>thăng hạng</strong>.
+        Các mốc dưới Trái chỉ <strong>chúc mừng</strong>; <strong>chứng nhận chỉ cấp khi đạt Trái (30 điểm)</strong>.
         Học sinh xem cây bằng mã PIN lớp tại <a href="/cay-hanh-phuc">/cay-hanh-phuc</a> — các em chỉ thấy
         lá của mình và cây lớp ẩn danh, không thấy tên/điểm của bạn.
       </p>
@@ -230,7 +231,9 @@ export default function CayHanhPhucManager() {
       {celebration && (
         <div className="card" style={{ textAlign: "center", borderColor: "#facc15", background: "#fefce8" }}>
           <div style={{ fontSize: 40 }}>🎉</div>
-          <h2>THÔNG BÁO THĂNG HẠNG CÂY HẠNH PHÚC!</h2>
+          <h2>{hasCertificate(celebration)
+            ? "THÔNG BÁO THĂNG HẠNG CÂY HẠNH PHÚC!"
+            : "CHÚC MỪNG LÊN GIAI ĐOẠN MỚI!"}</h2>
           <p>Chúc mừng <strong>{celebration.name}</strong> — lớp {className} · điểm tích lũy{" "}
             <strong>{celebration.points} điểm</strong></p>
           <p style={{ fontSize: 20 }}>
@@ -238,15 +241,20 @@ export default function CayHanhPhucManager() {
             {" ➜ "}
             {STAGES[celebration.toStage].icon} <strong>{STAGES[celebration.toStage].name}</strong>
           </p>
-          {celebration.eligible && (
-            <p>✅ Đạt từ 30 điểm trong tháng, vi phạm cần cải thiện không quá 1 lần và không vi phạm
+          {hasCertificate(celebration) ? (
+            <p>✅ Đạt Trái từ 30 điểm trong tháng, vi phạm cần cải thiện không quá 1 lần và không vi phạm
               “Không trung thực trong thi” — đủ điều kiện nhận chứng nhận <strong>THĂNG HẠNG</strong> và phần quà khích lệ.</p>
+          ) : (
+            <p>🎉 Chúc mừng em đã lên giai đoạn mới! Chứng nhận chỉ cấp khi đạt <strong>Trái (30 điểm)</strong> —
+              em cố gắng thêm nhé.</p>
           )}
           <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
-            <button className="btn btn-primary" onClick={() => setCert({
-              name: celebration.name, className, stt: celebration.stt,
-              points: celebration.points, month: celebration.month, stageIdx: celebration.toStage,
-            })}>🏆 Xem chứng nhận</button>
+            {hasCertificate(celebration) && (
+              <button className="btn btn-primary" onClick={() => setCert({
+                name: celebration.name, className, stt: celebration.stt,
+                points: celebration.points, month: celebration.month, stageIdx: celebration.toStage,
+              })}>🏆 Xem chứng nhận</button>
+            )}
             <button className="btn" onClick={() => setCelebration(null)}>Đóng</button>
           </div>
         </div>
@@ -254,7 +262,9 @@ export default function CayHanhPhucManager() {
 
       {promotions.filter((x) => x.month === month).length > 0 && (
         <div className="card" style={{ borderColor: "#facc15" }}>
-          <h2>🏆 Mới thăng hạng trong {month} ({promotions.filter((x) => x.month === month).length} lượt)</h2>
+          <h2>🎉 Mới lên giai đoạn trong {month} ({promotions.filter((x) => x.month === month).length} lượt:
+            {" "}{promotions.filter((x) => x.month === month && !hasCertificate(x)).length} chúc mừng,
+            {" "}{promotions.filter((x) => x.month === month && hasCertificate(x)).length} chứng nhận Trái)</h2>
           <ul>
             {promotions.filter((x) => x.month === month).map((x) => {
               const st = tree.find((t) => t.id === x.studentId);
@@ -262,11 +272,14 @@ export default function CayHanhPhucManager() {
               return (
                 <li key={x.id}>
                   {STAGES[x.fromStage].icon} {STAGES[x.fromStage].name} ➜ {STAGES[x.toStage].icon}{" "}
-                  <strong>{st.name}</strong> · {x.points} điểm{x.eligible ? " · 🏆 đủ điều kiện thăng hạng" : ""}{" "}
-                  <button type="button" className="btn btn-small" onClick={() => setCert({
-                    name: st.name, className, stt: st.stt, points: x.points,
-                    month: x.month, stageIdx: x.toStage,
-                  })}>Chứng nhận</button>
+                  <strong>{st.name}</strong> · {x.points} điểm
+                  {hasCertificate(x) ? " · 🏆 chứng nhận Trái" : " · 🎉 chúc mừng"}{" "}
+                  {hasCertificate(x) && (
+                    <button type="button" className="btn btn-small" onClick={() => setCert({
+                      name: st.name, className, stt: st.stt, points: x.points,
+                      month: x.month, stageIdx: x.toStage,
+                    })}>Chứng nhận</button>
+                  )}
                 </li>
               );
             })}

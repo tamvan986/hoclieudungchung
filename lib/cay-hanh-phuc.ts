@@ -19,6 +19,13 @@ export function stageIdxOf(points: number): number {
   return idx;
 }
 
+/** Chứng nhận chỉ cấp khi đạt giai đoạn Trái (30 điểm) và đủ điều kiện
+ *  thăng hạng; các mốc dưới Trái chỉ thông báo chúc mừng. */
+export const CERTIFICATE_STAGE_IDX = STAGES.length - 1;
+export function hasCertificate(p: { toStage: number; points: number; eligible: boolean }): boolean {
+  return p.eligible && p.points >= STAGES[CERTIFICATE_STAGE_IDX].min && p.toStage >= CERTIFICATE_STAGE_IDX;
+}
+
 /** Điểm cây: điểm trung bình (thang 10) x 3 -> thang 0..30 của 6 giai đoạn. */
 export function treePoints(avg: number | null): number {
   if (avg === null || !Number.isFinite(avg)) return 0;

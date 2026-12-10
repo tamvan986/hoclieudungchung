@@ -3,7 +3,7 @@
 // Riêng tư: em chỉ thấy lá/giai đoạn/nhóm của mình và cây lớp ẩn danh —
 // không tên, không điểm của bạn khác.
 import { useState } from "react";
-import { GROUP_COLORS, STAGES, type GroupName } from "@/lib/cay-hanh-phuc";
+import { GROUP_COLORS, hasCertificate, STAGES, type GroupName } from "@/lib/cay-hanh-phuc";
 import { Scatter, TreeVisual } from "@/components/CayHanhPhucTree";
 import { CertificateView, printCertificate } from "@/components/CayHanhPhucCertificate";
 
@@ -58,6 +58,18 @@ export default function CayHanhPhucStudent() {
   }
 
   if (me) {
+    const stageIdx = STAGES.findIndex((x) => x.name === me.stage);
+    const certData = {
+      name: me.name, className, stt: me.stt ?? 0,
+      points: me.eligible ? (me.monthPoints ?? me.points)
+        : (me.promotion?.points ?? me.monthPoints ?? me.points),
+      month: me.promotion?.month ?? new Date().toISOString().slice(0, 7),
+      stageIdx: me.eligible ? STAGES.length - 1 : (me.promotion?.toStage ?? stageIdx),
+    };
+    const showCertificate = hasCertificate({
+      toStage: certData.stageIdx, points: certData.points,
+      eligible: (me.promotion?.eligible ?? false) || (me.eligible ?? false),
+    });
     return (
       <div>
         <h1>🌳 Cây Hạnh Phúc lớp {className}</h1>
@@ -81,23 +93,23 @@ export default function CayHanhPhucStudent() {
         {(me.eligible || me.promotion) && (
           <div className="card" style={{ textAlign: "center", borderColor: "#facc15", background: "#fefce8" }}>
             <div style={{ fontSize: 40 }}>🎉</div>
-            <h2>THÔNG BÁO THĂNG HẠNG CÂY HẠNH PHÚC!</h2>
+            <h2>{showCertificate
+              ? "THÔNG BÁO THĂNG HẠNG CÂY HẠNH PHÚC!"
+              : "CHÚC MỪNG LÊN GIAI ĐOẠN MỚI!"}</h2>
             <p>Chúc mừng em <strong>{me.name}</strong>
               {me.promotion && <> — {STAGES[me.promotion.fromStage].icon} {STAGES[me.promotion.fromStage].name}
                 {" ➜ "}{STAGES[me.promotion.toStage].icon} <strong>{STAGES[me.promotion.toStage].name}</strong></>}
             </p>
-            <CertificateView data={{
-              name: me.name, className, stt: me.stt ?? 0,
-              points: me.promotion?.points ?? me.monthPoints ?? me.points,
-              month: me.promotion?.month ?? new Date().toISOString().slice(0, 7),
-              stageIdx: me.promotion?.toStage ?? STAGES.findIndex((x) => x.name === me.stage),
-            }} />
-            <button className="btn btn-primary" style={{ marginTop: 12 }} onClick={() => printCertificate({
-              name: me.name, className, stt: me.stt ?? 0,
-              points: me.promotion?.points ?? me.monthPoints ?? me.points,
-              month: me.promotion?.month ?? new Date().toISOString().slice(0, 7),
-              stageIdx: me.promotion?.toStage ?? STAGES.findIndex((x) => x.name === me.stage),
-            })}>🖨️ In chứng nhận của em</button>
+            {showCertificate ? (
+              <>
+                <CertificateView data={certData} />
+                <button className="btn btn-primary" style={{ marginTop: 12 }}
+                  onClick={() => printCertificate(certData)}>🖨️ In chứng nhận của em</button>
+              </>
+            ) : (
+              <p>🎉 Chúc mừng em đã lên giai đoạn mới! Chứng nhận chỉ cấp khi đạt <strong>Trái (30 điểm)</strong> —
+                em cố gắng thêm nhé.</p>
+            )}
           </div>
         )}
         <div className="card">
