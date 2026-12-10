@@ -177,6 +177,11 @@ export default function PinEntry() {
           {loading ? "Đang kiểm tra…" : "Vào lớp"}
         </button>
       </div>
+      <p style={{ marginTop: "1rem" }}>
+        <a className="btn" href="/cay-hanh-phuc">
+          🌳 Xem Cây Hạnh Phúc của lớp (cùng mã PIN này)
+        </a>
+      </p>
     </div>
   );
 }
