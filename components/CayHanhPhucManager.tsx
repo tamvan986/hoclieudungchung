@@ -1,7 +1,7 @@
 "use client";
 // Cây Hạnh Phúc (giáo viên): chọn lớp, điểm tự lấy từ phòng thi + thi thử,
 // phân nhóm DBSCAN, danh sách nguy cơ, nhập bổ sung điểm CSV nếu cần.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   buildTree, currentMonth, DEFAULT_WEIGHTS, GROUP_COLORS, NEG_CRIT, normalizeName,
   hasCertificate, POS_CRIT, STAGES, type ClusterWeights, type GroupName, type StudentScores,
@@ -13,11 +13,12 @@ interface Promotion { id: number; studentId: number; month: string; fromStage: n
 
 interface Cls { id: number; name: string }
 const GROUPS: GroupName[] = ["Mũi nhọn", "An toàn", "Nguy cơ", "Ngoại lệ", "Chưa có điểm"];
-/** Cột bảng chấm nhanh: tiêu chí hay chấm trong buổi học. */
+/** Cột bảng chấm nhanh: ĐỦ 18 tiêu chí tích cực + 11 cần cải thiện,
+ *  bảng kéo ngang, cột STT + họ tên cố định bên trái. */
 const GRID_CRIT = [
-  ...[1, 2, 3, 6, 11].map((id) => ({ ...POS_CRIT.find((c) => c.id === id)!, type: "pos" as const })),
-  ...[2, 3, 7].map((id) => ({ ...NEG_CRIT.find((c) => c.id === id)!, type: "neg" as const })),
-].map((c) => ({ ...c, short: c.name.length > 22 ? c.name.slice(0, 22) + "…" : c.name }));
+  ...POS_CRIT.map((c) => ({ ...c, type: "pos" as const })),
+  ...NEG_CRIT.map((c) => ({ ...c, type: "neg" as const })),
+];
 
 export default function CayHanhPhucManager() {
   const [classes, setClasses] = useState<Cls[]>([]);
@@ -41,6 +42,8 @@ export default function CayHanhPhucManager() {
   const [bulkChecked, setBulkChecked] = useState<Set<number>>(new Set());
   const [bulkSearch, setBulkSearch] = useState("");
   const [gridChecked, setGridChecked] = useState<Set<string>>(new Set());
+  const [gridSearch, setGridSearch] = useState("");
+  const gridScrollRef = useRef<HTMLDivElement>(null);
   const [csv, setCsv] = useState("");
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
@@ -445,23 +448,73 @@ export default function CayHanhPhucManager() {
             </div>
           </div>
         )}
-        {fastMode === "grid" && (
-          <div style={{ overflowX: "auto" }}>
+        {fastMode === "grid" && (() => {
+          const rows = tree.filter((st) =>
+            normalizeName(st.name).includes(normalizeName(gridSearch)));
+          const stickyStt: React.CSSProperties = {
+            position: "sticky", left: 0, zIndex: 3, width: 44, minWidth: 44,
+            background: "#f8fafc", textAlign: "center",
+          };
+          const stickyName: React.CSSProperties = {
+            position: "sticky", left: 44, zIndex: 3, width: 175, minWidth: 175,
+            background: "#f8fafc", boxShadow: "2px 0 4px rgba(15,23,42,.08)",
+          };
+          return (
+          <div>
             <p className="muted">
-              Tích các ô thường chấm trong buổi học, xong bấm lưu tất cả một lần.
-              <strong> Bấm vào tiêu đề cột để tích/bỏ tích cả cột</strong> cho toàn lớp.
+              Bảng đủ <strong>18 tiêu chí tích cực + 11 tiêu chí cần cải thiện</strong> —
+              <strong> kéo thanh ngang ở dưới bảng qua phải</strong> để xem hết.
+              Cột STT và họ tên đứng yên bên trái.
+              <strong> Bấm vào tiêu đề cột để tích/bỏ tích cả cột</strong>, xong bấm lưu tất cả một lần.
             </p>
-            <table className="tbl">
-              <thead><tr><th>STT</th><th>Họ và tên</th>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end", marginBottom: 10 }}>
+              <label>Tìm học sinh
+                <input className="input" value={gridSearch} placeholder="Gõ tên…"
+                  onChange={(e) => setGridSearch(e.target.value)} />
+              </label>
+              <button type="button" className="btn"
+                onClick={() => gridScrollRef.current?.scrollTo({ left: 0, behavior: "smooth" })}>
+                🌿 Về tiêu chí tích cực
+              </button>
+              <button type="button" className="btn"
+                onClick={() => gridScrollRef.current?.scrollTo({
+                  left: gridScrollRef.current.scrollWidth, behavior: "smooth" })}>
+                🍂 Tới tiêu chí cần cải thiện →
+              </button>
+              <span className="muted">{rows.length}/{tree.length} em · {GRID_CRIT.length} cột tiêu chí</span>
+            </div>
+            <div ref={gridScrollRef}
+              style={{ overflow: "auto", maxHeight: "72vh", border: "1px solid var(--line)", borderRadius: 12 }}>
+            <table className="tbl" style={{ width: "max-content", minWidth: "100%" }}>
+              <thead>
+                <tr>
+                  <th rowSpan={2} style={{ ...stickyStt, top: 0, zIndex: 5 }}>STT</th>
+                  <th rowSpan={2} style={{ ...stickyName, top: 0, zIndex: 5 }}>Họ và tên</th>
+                  <th colSpan={POS_CRIT.length}
+                    style={{ position: "sticky", top: 0, zIndex: 4, textAlign: "center",
+                      background: "#dcfce7", color: "#166534" }}>
+                    🌿 Tiêu chí tích cực ({POS_CRIT.length})
+                  </th>
+                  <th colSpan={NEG_CRIT.length}
+                    style={{ position: "sticky", top: 0, zIndex: 4, textAlign: "center",
+                      background: "#fee2e2", color: "#991b1b" }}>
+                    🍂 Tiêu chí cần cải thiện ({NEG_CRIT.length})
+                  </th>
+                </tr>
+                <tr>
                 {GRID_CRIT.map((c) => {
-                  const colKeys = tree.map((s) => `${s.id}:${c.type}:${c.id}`);
+                  const colKeys = rows.map((st) => `${st.id}:${c.type}:${c.id}`);
                   const checkedCount = colKeys.filter((k) => gridChecked.has(k)).length;
-                  const allChecked = tree.length > 0 && checkedCount === tree.length;
+                  const allChecked = rows.length > 0 && checkedCount === rows.length;
                   return (
-                    <th key={`${c.type}:${c.id}`} title={`${c.name} — bấm để ${allChecked ? "bỏ tích" : "tích"} cả cột`}>
+                    <th key={`${c.type}:${c.id}`}
+                      title={`${c.name} — bấm để ${allChecked ? "bỏ tích" : "tích"} cả cột`}
+                      style={{ position: "sticky", top: 37, zIndex: 4, width: 104, minWidth: 104,
+                        maxWidth: 104, padding: 4,
+                        background: c.type === "pos" ? "#f0fdf4" : "#fef2f2" }}>
                       <button type="button"
                         aria-pressed={allChecked}
-                        aria-label={`${allChecked ? "Bỏ tích" : "Tích"} cả cột ${c.name} (${checkedCount}/${tree.length} em)`}
+                        aria-label={`${allChecked ? "Bỏ tích" : "Tích"} cả cột ${c.name} (${checkedCount}/${rows.length} em)`}
                         onClick={() => setGridChecked((prev) => {
                           const next = new Set(prev);
                           if (allChecked) colKeys.forEach((k) => next.delete(k));
@@ -469,30 +522,39 @@ export default function CayHanhPhucManager() {
                           return next;
                         })}
                         style={{
-                          width: "100%", cursor: "pointer", font: "inherit", fontWeight: 700,
-                          color: "inherit", textTransform: "inherit", letterSpacing: "inherit",
-                          background: allChecked ? "#dcfce7" : checkedCount > 0 ? "#fef9c3" : "transparent",
+                          width: "100%", cursor: "pointer", font: "inherit",
+                          fontSize: "0.72rem", lineHeight: 1.25, fontWeight: 700,
+                          color: "inherit", textTransform: "none", letterSpacing: "normal",
+                          whiteSpace: "normal", wordBreak: "break-word",
+                          background: allChecked ? "#bbf7d0" : checkedCount > 0 ? "#fef9c3" : "transparent",
                           border: `1px dashed ${allChecked ? "#16a34a" : "#94a3b8"}`,
                           borderRadius: 8, padding: "6px 4px",
                         }}>
-                        {allChecked ? "☑" : checkedCount > 0 ? "▣" : "☐"} {c.short}
+                        {allChecked ? "☑" : checkedCount > 0 ? "▣" : "☐"} {c.id}. {c.name}
                         <br /><span style={{ color: c.points > 0 ? "#16a34a" : "#dc2626" }}>
-                          {c.points > 0 ? "+" : ""}{c.points}</span>
-                        <br /><span className="muted" style={{ fontWeight: 400, textTransform: "none" }}>
-                          {checkedCount}/{tree.length} em · bấm cả cột</span>
+                          {c.points > 0 ? "+" : ""}{c.points} điểm</span>
+                        <br /><span className="muted" style={{ fontWeight: 400 }}>
+                          {checkedCount}/{rows.length} em · bấm cả cột</span>
                       </button>
                     </th>
                   );
                 })}
               </tr></thead>
               <tbody>
-                {tree.map((s) => (
-                  <tr key={s.id}><td>{s.stt}</td><td>{s.name}</td>
+                {rows.map((st) => (
+                  <tr key={st.id}>
+                    <td style={{ ...stickyStt, background: "#fff" }}>{st.stt}</td>
+                    <td style={{ ...stickyName, background: "#fff" }}>{st.name}</td>
                     {GRID_CRIT.map((c) => {
-                      const key = `${s.id}:${c.type}:${c.id}`;
+                      const key = `${st.id}:${c.type}:${c.id}`;
+                      const on = gridChecked.has(key);
                       return (
-                        <td key={key} style={{ textAlign: "center" }}>
-                          <input type="checkbox" checked={gridChecked.has(key)}
+                        <td key={key} title={`${st.name} — ${c.name}`}
+                          style={{ textAlign: "center", width: 104, minWidth: 104,
+                            background: on ? (c.type === "pos" ? "#dcfce7" : "#fee2e2") : undefined }}>
+                          <input type="checkbox" checked={on}
+                            aria-label={`${st.name}: ${c.name}`}
+                            style={{ width: 20, height: 20, cursor: "pointer" }}
                             onChange={(e) => setGridChecked((prev) => {
                               const next = new Set(prev);
                               if (e.target.checked) next.add(key); else next.delete(key);
@@ -503,9 +565,15 @@ export default function CayHanhPhucManager() {
                     })}
                   </tr>
                 ))}
+                {rows.length === 0 && (
+                  <tr><td colSpan={GRID_CRIT.length + 2} style={{ textAlign: "center" }}>
+                    Không có học sinh nào khớp “{gridSearch}”.
+                  </td></tr>
+                )}
               </tbody>
             </table>
-            <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+            </div>
+            <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
               <button type="button" className="btn btn-primary" disabled={saving || !gridChecked.size}
                 onClick={() => void applyBulk([...gridChecked].map((key) => {
                   const [studentId, type, critId] = key.split(":");
@@ -516,7 +584,8 @@ export default function CayHanhPhucManager() {
               <button type="button" className="btn" onClick={() => setGridChecked(new Set())}>Bỏ tích hết</button>
             </div>
           </div>
-        )}
+          );
+        })()}
         {fastMode === "auto" && (
           <div>
             <p className="muted">
