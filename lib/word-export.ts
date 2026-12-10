@@ -248,6 +248,32 @@ async function svgImageBlock(svg: string): Promise<Paragraph | null> {
   }
 }
 
+/** Ảnh gốc nhúng base64 trong nội dung -> ảnh trong Word (giữ nguyên hình đề gốc). */
+async function imageBlock(src: string): Promise<Block> {
+  const m = /^data:image\/(png|jpe?g|gif|webp);base64,([A-Za-z0-9+/=]+)$/.exec(src);
+  if (m) {
+    try {
+      const data = Buffer.from(m[2], "base64");
+      const { default: sharp } = await import("sharp");
+      const meta = await sharp(data).metadata();
+      const w = meta.width || 600;
+      const h = meta.height || 400;
+      const width = Math.min(460, Math.max(200, w));
+      const height = Math.round((width * h) / Math.max(1, w));
+      const png = await sharp(data).png().toBuffer();
+      return new Paragraph({
+        children: [new ImageRun({ type: "png", data: png, transformation: { width, height } })],
+        alignment: AlignmentType.CENTER,
+        spacing: { after: 120, before: 60 },
+      });
+    } catch { /* rơi xuống ghi chú */ }
+  }
+  return para("[Hình vẽ — xem hình trong bản đề trên web]", {
+    italic: true,
+    alignment: AlignmentType.CENTER,
+  });
+}
+
 /** Một khối mã TikZ -> khối hiển thị trong Word (bảng / ảnh / ghi chú).
  *  Không bao giờ đổ mã TikZ thô vào file Word. */
 async function tikzBlock(code: string): Promise<Block> {
@@ -279,6 +305,8 @@ async function contentBlocks(
   for (const seg of splitTikzSegments(text ?? "")) {
     if (seg.kind === "tikz") {
       out.push(await tikzBlock(seg.value));
+    } else if (seg.kind === "image") {
+      out.push(await imageBlock(seg.value));
     } else if (seg.value.trim()) {
       out.push(para(seg.value.trim(), opts, collector));
     }

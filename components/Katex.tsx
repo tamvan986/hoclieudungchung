@@ -38,13 +38,13 @@ export const MathText = memo(function MathText({ text }: { text: string }) {
   const parts = useMemo(() => {
     const out: {
       key: number;
-      kind: "text" | "math" | "block" | "tikz";
+      kind: "text" | "math" | "block" | "tikz" | "image";
       value: string;
     }[] = [];
     let i = 0;
     for (const seg of splitTikzSegments(text)) {
-      if (seg.kind === "tikz") {
-        out.push({ key: i++, kind: "tikz", value: seg.value });
+      if (seg.kind === "tikz" || seg.kind === "image") {
+        out.push({ key: i++, kind: seg.kind, value: seg.value });
         continue;
       }
       const re = /\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
@@ -72,6 +72,21 @@ export const MathText = memo(function MathText({ text }: { text: string }) {
       {parts.map((p) =>
         p.kind === "tikz" ? (
           <TikzFigure key={p.key} code={p.value} />
+        ) : p.kind === "image" ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            key={p.key}
+            src={p.value}
+            alt="Hình vẽ"
+            style={{
+              display: "block",
+              margin: "10px auto",
+              maxWidth: "min(560px, 100%)",
+              height: "auto",
+              background: "#fff",
+              borderRadius: 8,
+            }}
+          />
         ) : p.kind === "text" ? (
           <span key={p.key}>{p.value}</span>
         ) : (

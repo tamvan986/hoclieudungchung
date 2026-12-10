@@ -15,11 +15,15 @@
 //     giờ để trống hay crash.
 
 export interface TikzSegment {
-  kind: "text" | "tikz";
+  kind: "text" | "tikz" | "image";
   value: string;
 }
 
 const FENCE_RE = /```[ \t]*tikz[ \t]*\n?([\s\S]*?)```/gi;
+/** Ảnh gốc nhúng trong nội dung câu hỏi dạng markdown ![hình](data:image/png;base64,...)
+ *  hoặc ![hình](https://...) — dùng hình cắt từ đề gốc thay cho vẽ lại TikZ. */
+const IMAGE_RE =
+  /!\[[^\]]*\]\((data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+|https?:\/\/[^\s)]+)\)/g;
 const ENV_RE = /\\begin\{tikzpicture\}[\s\S]*?\\end\{tikzpicture\}/g;
 
 /**
@@ -46,8 +50,26 @@ export function splitTikzSegments(text: string): TikzSegment[] {
   return out.length > 0 ? out : [{ kind: "text", value: text }];
 }
 
-/** Tách tiếp môi trường tikzpicture viết trần trong một đoạn chữ thường. */
+/** Tách tiếp môi trường tikzpicture viết trần + ảnh markdown trong đoạn chữ. */
 function pushBareEnvSegments(out: TikzSegment[], chunk: string): void {
+  IMAGE_RE.lastIndex = 0;
+  let imgLast = 0;
+  let im: RegExpExecArray | null;
+  let sawImage = false;
+  while ((im = IMAGE_RE.exec(chunk)) !== null) {
+    sawImage = true;
+    if (im.index > imgLast) pushBareEnvOnly(out, chunk.slice(imgLast, im.index));
+    out.push({ kind: "image", value: im[1] });
+    imgLast = im.index + im[0].length;
+  }
+  if (sawImage) {
+    if (imgLast < chunk.length) pushBareEnvOnly(out, chunk.slice(imgLast));
+    return;
+  }
+  pushBareEnvOnly(out, chunk);
+}
+
+function pushBareEnvOnly(out: TikzSegment[], chunk: string): void {
   if (!chunk) return;
   // AI đôi khi bọc cả môi trường trong $...$ / $$...$$ — gỡ dấu $ bao
   // ngoài để khối TikZ không bị đưa vào KaTeX (hiện mã thô).
