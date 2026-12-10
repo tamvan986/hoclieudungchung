@@ -5,7 +5,7 @@
 //   để xuất/in/trộn ngay, chưa cần lưu thành đề; hoặc `examId` sau khi
 //   đã tạo đề.
 // - Trong Kho đề thi: truyền `examId` ở chi tiết đề / từng dòng đề.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { VARIANT_COUNTS } from "@/lib/exam-variants";
 import { fileNameFromContentDisposition } from "@/lib/download-filename";
 
@@ -22,6 +22,19 @@ export default function ExamExportBar({
   compact = false,
 }: ExamExportBarProps) {
   const [codes, setCodes] = useState(4);
+  // Định dạng công thức khi xuất Word: Equation (mặc định, máy nào cũng
+  // mở được) hoặc MathType (nhấp đúp sửa bằng MathType như đề gốc).
+  const [format, setFormat] = useState<"equation" | "mathtype">("equation");
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("word-formula-format");
+      if (saved === "mathtype" || saved === "equation") setFormat(saved);
+    } catch {}
+  }, []);
+  function changeFormat(v: "equation" | "mathtype") {
+    setFormat(v);
+    try { localStorage.setItem("word-formula-format", v); } catch {}
+  }
   const [seed, setSeed] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -35,6 +48,7 @@ export default function ExamExportBar({
     });
     if (withCodes) sp.set("codes", String(codes));
     if (seed) sp.set("seed", seed);
+    sp.set("format", format);
     return `/api/exams/${examId}/export-word?${sp.toString()}`;
   }
   function printUrl(answers: boolean, solutions: boolean, withCodes: boolean) {
@@ -71,6 +85,7 @@ export default function ExamExportBar({
           solutions,
           codes: withCodes ? codes : 1,
           seed: seed || undefined,
+          format,
         }),
       });
       if (!res.ok) {
@@ -128,6 +143,20 @@ export default function ExamExportBar({
           alignItems: "center",
         }}
       >
+        <label style={{ fontWeight: 600 }}>
+          Công thức Word:{" "}
+          <select
+            className="select"
+            style={{ width: "auto", display: "inline-block" }}
+            value={format}
+            onChange={(e) => changeFormat(e.target.value as "equation" | "mathtype")}
+            aria-label="Định dạng công thức khi xuất Word"
+            title="Equation: công thức Word chuẩn, máy nào cũng mở/sửa được. MathType: đối tượng MathType như đề gốc, nhấp đúp sửa bằng MathType; công thức phức tạp ngoài khả năng tự chuyển Equation."
+          >
+            <option value="equation">Equation</option>
+            <option value="mathtype">MathType</option>
+          </select>
+        </label>
         {wordBtn("⬇ Xuất Word (đề)", false, false, false, true)}
         {wordBtn("⬇ Word + đáp án/lời giải", true, true, false)}
         <a

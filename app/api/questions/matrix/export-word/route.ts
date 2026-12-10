@@ -1,6 +1,7 @@
 // POST /api/questions/matrix/export-word — xuất Word ngay từ bản xem
 // trước ma trận trong Ngân hàng câu hỏi, chưa cần lưu thành đề.
-// Body: { pickedIds, title, durationMinutes, answers, solutions, codes, seed }
+// Body: { pickedIds, title, durationMinutes, answers, solutions, codes, seed,
+//         format: "equation" (mặc định) | "mathtype" }
 import { NextResponse } from "next/server";
 import {
   errorResponse,
@@ -45,6 +46,7 @@ export async function POST(req: Request) {
       durationMinutes:
         Number.isFinite(duration) && duration > 0 ? Math.round(duration) : 90,
     };
+    const mathType = body?.format === "mathtype";
     const answers = body?.answers !== false;
     const solutions = body?.solutions === true;
     const codes = normalizeVariantCount(body?.codes);
@@ -57,7 +59,7 @@ export async function POST(req: Request) {
       const variants = makeExamVariants(loaded.parts, codes, seed);
       buf = await buildMultiExamDocx(
         variants.map((v) => ({ ...base, code: v.code, parts: v.parts })),
-        { includeAnswerKeys: answers, includeExplanations: solutions }
+        { includeAnswerKeys: answers, includeExplanations: solutions, mathType }
       );
       suffix = `-tron-${codes}-ma`;
     } else {
@@ -66,12 +68,14 @@ export async function POST(req: Request) {
         parts: loaded.parts,
         includeSolutions: answers,
         includeExplanations: solutions,
+        mathType,
       });
       suffix = answers
         ? solutions
           ? "-dap-an-loi-giai"
           : "-dap-an"
         : "-de";
+    suffix += mathType ? "-mathtype" : "-equation";
     }
     const fileName =
       (title.replace(/[^\p{L}\p{N} _-]+/gu, "").trim().replace(/\s+/g, "-") ||
