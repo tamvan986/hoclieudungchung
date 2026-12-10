@@ -1,0 +1,37 @@
+import { NextRequest, NextResponse } from "next/server";
+import { eq, inArray } from "drizzle-orm";
+import { getSession } from "@/lib/auth";
+import { getDb, isDbConfigured } from "@/lib/db";
+import { classes, exams, mockAttempts, mockExams, questions, rooms, submissions } from "@/lib/db/schema";
+import { aggregateAnalytics, type AttemptData, type TagMap } from "@/lib/analytics";
+export const dynamic = "force-dynamic";
+export async function GET(req: NextRequest) {
+  const session = await getSession(); if (!session) return NextResponse.json({ error: "Chưa đăng nhập." }, { status: 401 });
+  if (!isDbConfigured()) return NextResponse.json({ error: "Chưa cấu hình cơ sở dữ liệu." }, { status: 503 });
+  const classId = Number(req.nextUrl.searchParams.get("classId")) || null;
+  const examId = Number(req.nextUrl.searchParams.get("examId")) || null;
+  const db = getDb();
+  const myExams = await db.select().from(exams).where(eq(exams.teacherId, session.id));
+  const examMap = new Map(myExams.map(e => [e.id, e]));
+  const myClasses = await db.select().from(classes).where(eq(classes.teacherId, session.id));
+  const attempts: AttemptData[] = []; const tabFlags: { studentName: string; className: string; examTitle: string; count: number }[] = [];
+  const myRooms = (await db.select().from(rooms)).filter(r => examMap.has(r.examId) && (!examId || r.examId === examId) && (!classId || r.classId === classId));
+  if (myRooms.length) {
+    const roomMap = new Map(myRooms.map(r => [r.id, r]));
+    const subs = await db.select().from(submissions).where(inArray(submissions.roomId, myRooms.map(r => r.id)));
+    for (const s of subs) { if (!s.submittedAt) continue; const room = roomMap.get(s.roomId)!; const exam = examMap.get(room.examId)!;
+      attempts.push({ parts: exam.parts, answers: s.answers, examTitle: exam.title });
+      if ((s.tabExitCount ?? 0) > 0) tabFlags.push({ studentName: s.studentName, className: myClasses.find(c => c.id === s.classId)?.name ?? "", examTitle: exam.title, count: s.tabExitCount }); }
+  }
+  const myMocks = (await db.select().from(mockExams).where(eq(mockExams.teacherId, session.id))).filter(m => !examId || m.examId === examId);
+  if (myMocks.length && !classId) {
+    const mockMap = new Map(myMocks.map(m => [m.id, m]));
+    const rows = await db.select().from(mockAttempts).where(inArray(mockAttempts.mockExamId, myMocks.map(m => m.id)));
+    for (const a of rows) { if (!a.submittedAt) continue; const exam = examMap.get(mockMap.get(a.mockExamId)!.examId); if (!exam) continue;
+      attempts.push({ parts: exam.parts, answers: a.answers, examTitle: exam.title });
+      if ((a.tabExitCount ?? 0) > 0) tabFlags.push({ studentName: a.studentName, className: a.className, examTitle: exam.title, count: a.tabExitCount }); }
+  }
+  const bank = await db.select().from(questions).where(eq(questions.teacherId, session.id));
+  const tags: TagMap = {}; for (const q of bank) tags[q.contentHash] = { chapter: q.chapter, level: q.level };
+  return NextResponse.json({ ...aggregateAnalytics(attempts, tags), classes: myClasses.map(c => ({ id: c.id, name: c.name })), exams: myExams.map(e => ({ id: e.id, title: e.title })), tabFlags: tabFlags.sort((a, b) => b.count - a.count).slice(0, 50) });
+}

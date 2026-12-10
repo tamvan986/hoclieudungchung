@@ -18,6 +18,7 @@ import {
   type AttemptInfo,
 } from "@/lib/exam-window";
 import ExamAttemptConfirm from "@/components/ExamAttemptConfirm";
+import TabMonitor from "@/components/TabMonitor";
 
 interface StartPayload {
   attemptId: number;
@@ -494,6 +495,7 @@ export default function MockExamStudent({ code }: { code: string }) {
         </div>
       </div>
       {error && <p className="alert alert-error">{error}</p>}
+      <TabMonitor kind="mock" id={data.attemptId} />
       {data.warningShortWindow && (
         <p className="alert alert-warn">
           Đề đóng lúc {fmtDateTimeVN(data.closeAt)} — bài sẽ tự nộp lúc đó,

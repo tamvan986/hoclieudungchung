@@ -15,6 +15,7 @@ import {
   type AttemptInfo,
 } from "@/lib/exam-window";
 import ExamAttemptConfirm from "@/components/ExamAttemptConfirm";
+import TabMonitor from "@/components/TabMonitor";
 
 interface RoomInfo {
   name: string;
@@ -666,6 +667,7 @@ export default function StudentExam({
 
   return (
     <div>
+      <TabMonitor kind="room" id={data.submissionId} />
       <div
         className="card"
         style={{

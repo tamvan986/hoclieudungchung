@@ -120,6 +120,8 @@ export const submissions = pgTable("submissions", {
   attemptNo: integer("attempt_no").notNull().default(1),
   /** Thời gian làm thực tế của lượt (giây), ghi khi nộp. */
   durationSeconds: integer("duration_seconds"),
+  tabExitCount: integer("tab_exit_count").notNull().default(0),
+  tabExits: jsonb("tab_exits").$type<{ at: string; kind: string }[]>().notNull().default([]),
   /** null = đang làm dở, chưa nộp (không tính vào kết quả). */
   submittedAt: timestamp("submitted_at").defaultNow(),
 });
@@ -181,6 +183,8 @@ export const mockAttempts = pgTable("mock_attempts", {
   totalScore: numeric("total_score", { precision: 6, scale: 3 }),
   essayPending: boolean("essay_pending").notNull().default(false),
   durationSeconds: integer("duration_seconds"),
+  tabExitCount: integer("tab_exit_count").notNull().default(0),
+  tabExits: jsonb("tab_exits").$type<{ at: string; kind: string }[]>().notNull().default([]),
 });
 
 // ---------- Ngân hàng câu hỏi (12/2026) ----------

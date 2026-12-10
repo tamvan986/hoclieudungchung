@@ -67,6 +67,7 @@ export default async function ResultsPage({
     fullyGraded: boolean;
     attemptNo: number;
     durationSeconds: number | null;
+    tabExitCount: number;
     submittedAt: Date;
   }[] = [];
 
@@ -119,6 +120,7 @@ export default async function ResultsPage({
         fullyGraded: sc.fullyGraded,
         attemptNo: s.attemptNo,
         durationSeconds: s.durationSeconds,
+        tabExitCount: s.tabExitCount ?? 0,
         submittedAt: s.submittedAt,
       };
     });
@@ -244,6 +246,7 @@ export default async function ResultsPage({
                     <th>Tổng điểm</th>
                     <th>Trạng thái chấm</th>
                     <th>Thời gian làm</th>
+                    <th>Thoát màn hình</th>
                     <th>Thời gian nộp</th>
                   </tr>
                 </thead>
@@ -273,6 +276,7 @@ export default async function ResultsPage({
                         )}
                       </td>
                       <td>{fmtDurationSeconds(r.durationSeconds)}</td>
+                      <td>{r.tabExitCount > 3 ? `🚩 ${r.tabExitCount} lần` : r.tabExitCount ? `${r.tabExitCount} lần` : "—"}</td>
                       <td>{fmtDate(r.submittedAt)}</td>
                     </tr>
                   ))}
