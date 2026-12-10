@@ -104,7 +104,7 @@ export default function QuestionsManager() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [type, setType] = useState("");
-  const [chapter, setChapter] = useState("");
+  const [chapter, setChapter] = useState(() => typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("chapter") ?? "" : "");
   const [level, setLevel] = useState("");
   const [scope, setScope] = useState("all");
   const [q, setQ] = useState("");
@@ -122,7 +122,7 @@ export default function QuestionsManager() {
   // Số câu sẵn có dạng × mức độ (theo lọc chương của ma trận).
   const [available, setAvailable] = useState<Record<string, Record<string, number>> | null>(null);
   const [duration, setDuration] = useState(90);
-  const [matrixChapters, setMatrixChapters] = useState<string[]>([]);
+  const [matrixChapters, setMatrixChapters] = useState<string[]>(() => { const c = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("chapter") : null; return c ? [c] : []; });
   const [preview, setPreview] = useState<BankItem[]>([]);
   const [warning, setWarning] = useState("");
   const [showAnswers, setShowAnswers] = useState(true);
