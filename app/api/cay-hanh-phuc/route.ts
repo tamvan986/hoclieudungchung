@@ -1,5 +1,7 @@
 // GET ?classId -> điểm thi thật + lịch sử tiêu chí gốc + ghi chú + trọng số
 // POST {action:"apply", classId, studentId, type, critId}  chấm 1 tiêu chí gốc
+// POST {action:"bulk", classId, items:[{studentId,type,critId}]} chấm hàng loạt 1 lần
+// POST {action:"auto", classId, month} tự chấm tiêu chí thi online/mốc điểm/tiến bộ (idempotent)
 // POST {action:"undo", classId, studentId}                  hoàn tác lần chấm gần nhất
 // POST {action:"save", classId, studentNotes, groupNotes, settings}
 import { NextRequest, NextResponse } from "next/server";
@@ -10,7 +12,7 @@ import {
 import { errorResponse, isErrorResponse, requireDb, requireTeacher } from "@/lib/api-helpers";
 import type { Db } from "@/lib/db";
 import { loadCayExtras, loadClassScores, mergeCriteria } from "@/lib/cay-hanh-phuc-data";
-import { currentMonth, monthStats, NEG_CRIT, POS_CRIT, stageIdxOf } from "@/lib/cay-hanh-phuc";
+import { currentMonth, monthStats, NEG_CRIT, planAutoCriteria, POS_CRIT, stageIdxOf } from "@/lib/cay-hanh-phuc";
 
 export const dynamic = "force-dynamic";
 const GROUPS = ["Mũi nhọn", "An toàn", "Nguy cơ", "Ngoại lệ", "Chưa có điểm"];
@@ -107,6 +109,108 @@ export async function POST(req: NextRequest) {
         message: `${crit.points > 0 ? "Đã cộng +" : "Đã trừ "}${crit.points} điểm — ${crit.name}.`,
         event: { id: row.id, date: row.eventDate, type, critId: crit.id, name: crit.name, points: crit.points },
         promotion,
+      });
+    }
+
+    if (action === "bulk" || action === "auto") {
+      const month = /^\d{4}-\d{2}$/.test(String(body?.month ?? ""))
+        ? String(body.month) : currentMonth();
+      type Item = { studentId: number; type: "pos" | "neg"; critId: number };
+      const items: Item[] = [];
+      if (action === "bulk") {
+        const raw = Array.isArray(body?.items) ? body.items : [];
+        if (!raw.length) return errorResponse("Chưa chọn học sinh/tiêu chí nào để chấm.", 400);
+        if (raw.length > 3000) return errorResponse("Chấm quá nhiều ô một lần, thầy chia nhỏ giúp em.", 400);
+        const seen = new Set<string>();
+        for (const r of raw) {
+          const studentId = Number(r?.studentId ?? 0);
+          const type = r?.type === "neg" ? "neg" : "pos";
+          const critId = Number(r?.critId ?? 0);
+          const crit = (type === "pos" ? POS_CRIT : NEG_CRIT).find((c) => c.id === critId);
+          if (!rosterIds.has(studentId) || !crit) {
+            return errorResponse("Có học sinh hoặc tiêu chí không đúng lớp/bảng tiêu chí.", 400);
+          }
+          const key = `${studentId}:${type}:${critId}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          items.push({ studentId, type, critId });
+        }
+      } else {
+        // Tự động từ điểm thi thật; idempotent theo tháng (xem planAutoCriteria).
+        const scored = await loadClassScores(db, cls);
+        const extras = await loadCayExtras(db, cls.id);
+        const classHad = scored.some((s) =>
+          (s.scoreHistory ?? []).some((h) => h.at.slice(0, 7) === month));
+        if (!classHad) {
+          return NextResponse.json({
+            message: `Tháng ${month} lớp chưa có bài thi online nào nên chưa có tiêu chí tự động để chấm.`,
+            events: [], promotions: [], applied: 0,
+          });
+        }
+        for (const s of scored) {
+          for (const it of planAutoCriteria(
+            s.scoreHistory ?? [], extras.eventsByStudent.get(s.id) ?? [], month, classHad)) {
+            items.push({ studentId: s.id, ...it });
+          }
+        }
+        if (!items.length) {
+          return NextResponse.json({
+            message: `Tiêu chí tự động tháng ${month} đã chấm đủ rồi, không cộng trùng thêm.`,
+            events: [], promotions: [], applied: 0,
+          });
+        }
+      }
+      // Trạng thái trước theo từng học sinh để phát hiện thăng hạng.
+      const allEvents = await db.select().from(cayEvents).where(eq(cayEvents.classId, cls.id));
+      const evByStudent = new Map<number, { date: string; type: "pos" | "neg"; critId: number; name: string; points: number }[]>();
+      for (const e of allEvents) {
+        const list = evByStudent.get(e.studentId) ?? [];
+        list.push({ date: e.eventDate, type: e.type === "neg" ? "neg" : "pos", critId: e.critId, name: e.name, points: e.points });
+        evByStudent.set(e.studentId, list);
+      }
+      const today = new Date().toISOString().slice(0, 10);
+      const eventDate = month === currentMonth() ? today : `${month}-15`;
+      const values = items.map((it) => {
+        const crit = (it.type === "pos" ? POS_CRIT : NEG_CRIT).find((c) => c.id === it.critId)!;
+        return {
+          studentId: it.studentId, classId: cls.id, teacherId: session.id,
+          type: it.type, critId: crit.id, name: crit.name, points: crit.points, eventDate,
+        };
+      });
+      // Một lệnh INSERT nhiều dòng = nguyên tử (neon-http không có transaction tương tác).
+      const rows = await db.insert(cayEvents).values(values).returning();
+      const addedByStudent = new Map<number, typeof values>();
+      values.forEach((v) => {
+        const list = addedByStudent.get(v.studentId) ?? [];
+        list.push(v); addedByStudent.set(v.studentId, list);
+      });
+      const promoValues: { studentId: number; classId: number; month: string; fromStage: number; toStage: number; points: number; eligible: boolean }[] = [];
+      for (const [studentId, added] of addedByStudent) {
+        const before = monthStats(evByStudent.get(studentId) ?? [], month);
+        const after = monthStats([...(evByStudent.get(studentId) ?? []),
+          ...added.map((v) => ({ date: v.eventDate, type: v.type as "pos" | "neg", critId: v.critId, name: v.name, points: v.points }))], month);
+        const fromStage = stageIdxOf(before.points), toStage = stageIdxOf(after.points);
+        if (toStage > fromStage || (!before.eligible && after.eligible)) {
+          promoValues.push({ studentId, classId: cls.id, month, fromStage, toStage, points: after.points, eligible: after.eligible });
+        }
+      }
+      const promos = promoValues.length
+        ? await db.insert(cayStageHistory).values(promoValues).returning() : [];
+      const nStudents = addedByStudent.size;
+      return NextResponse.json({
+        message: action === "auto"
+          ? `Đã tự chấm ${rows.length} tiêu chí từ điểm thi tháng ${month} cho ${nStudents} học sinh. Bấm lại sẽ không cộng trùng.`
+          : `Đã chấm ${rows.length} lượt tiêu chí cho ${nStudents} học sinh.`,
+        applied: rows.length,
+        events: rows.map((r) => ({
+          id: r.id, studentId: r.studentId, date: r.eventDate,
+          type: r.type, critId: r.critId, name: r.name, points: r.points,
+        })),
+        promotions: promos.map((h) => ({
+          id: h.id, studentId: h.studentId, month: h.month, fromStage: h.fromStage,
+          toStage: h.toStage, points: h.points, eligible: h.eligible,
+          createdAt: h.createdAt.toISOString(),
+        })),
       });
     }
 

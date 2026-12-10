@@ -13,6 +13,11 @@ interface Promotion { id: number; studentId: number; month: string; fromStage: n
 
 interface Cls { id: number; name: string }
 const GROUPS: GroupName[] = ["Mũi nhọn", "An toàn", "Nguy cơ", "Ngoại lệ", "Chưa có điểm"];
+/** Cột bảng chấm nhanh: tiêu chí hay chấm trong buổi học. */
+const GRID_CRIT = [
+  ...[1, 2, 3, 6, 11].map((id) => ({ ...POS_CRIT.find((c) => c.id === id)!, type: "pos" as const })),
+  ...[2, 3, 7].map((id) => ({ ...NEG_CRIT.find((c) => c.id === id)!, type: "neg" as const })),
+].map((c) => ({ ...c, short: c.name.length > 22 ? c.name.slice(0, 22) + "…" : c.name }));
 
 export default function CayHanhPhucManager() {
   const [classes, setClasses] = useState<Cls[]>([]);
@@ -31,6 +36,11 @@ export default function CayHanhPhucManager() {
   const [celebration, setCelebration] = useState<(Promotion & { name: string; stt: number }) | null>(null);
   const [cert, setCert] = useState<CertificateData | null>(null);
   const [className, setClassName] = useState("");
+  const [fastMode, setFastMode] = useState<"class" | "grid" | "auto">("class");
+  const [bulkCrit, setBulkCrit] = useState("pos:1");
+  const [bulkChecked, setBulkChecked] = useState<Set<number>>(new Set());
+  const [bulkSearch, setBulkSearch] = useState("");
+  const [gridChecked, setGridChecked] = useState<Set<string>>(new Set());
   const [csv, setCsv] = useState("");
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
@@ -98,6 +108,43 @@ export default function CayHanhPhucManager() {
         setCelebration({ ...j.promotion, name: selected.name, stt: selected.stt });
       }
     } catch (e) { setError(e instanceof Error ? e.message : "Lỗi chấm tiêu chí."); }
+    finally { setSaving(false); }
+  }
+  async function applyBulk(items: { studentId: number; type: string; critId: number }[]) {
+    if (!items.length) { setError("Thầy chọn ít nhất một học sinh/ô để chấm nhé."); return; }
+    setSaving(true); setError("");
+    try {
+      const j = await post({ action: "bulk", classId, month, items });
+      const byStudent = new Map<number, unknown[]>();
+      for (const e of j.events ?? []) {
+        const list = byStudent.get(e.studentId) ?? [];
+        list.push(e); byStudent.set(e.studentId, list);
+      }
+      setStudents((prev) => prev.map((s) => byStudent.has(s.id)
+        ? { ...s, events: [...(s.events ?? []), ...(byStudent.get(s.id) as never[])] } : s));
+      if (j.promotions?.length) {
+        setPromotions((prev) => [...j.promotions, ...prev]);
+        const p = j.promotions[0];
+        const st = tree.find((t) => t.id === p.studentId);
+        if (st) setCelebration({ ...p, name: st.name, stt: st.stt });
+      }
+      setMsg(j.message + (j.promotions?.length ? ` Có ${j.promotions.length} lượt lên giai đoạn/thăng hạng.` : ""));
+      setBulkChecked(new Set()); setGridChecked(new Set());
+    } catch (e) { setError(e instanceof Error ? e.message : "Lỗi chấm hàng loạt."); }
+    finally { setSaving(false); }
+  }
+  async function applyAuto() {
+    setSaving(true); setError("");
+    try {
+      const j = await post({ action: "auto", classId, month });
+      if (j.applied) await load(classId);
+      if (j.promotions?.length) {
+        const p = j.promotions[0];
+        const st = tree.find((t) => t.id === p.studentId);
+        if (st) setCelebration({ ...p, name: st.name, stt: st.stt });
+      }
+      setMsg(j.message + (j.promotions?.length ? ` Có ${j.promotions.length} lượt lên giai đoạn/thăng hạng.` : ""));
+    } catch (e) { setError(e instanceof Error ? e.message : "Lỗi chấm tự động."); }
     finally { setSaving(false); }
   }
   async function undoCrit() {
@@ -340,6 +387,121 @@ export default function CayHanhPhucManager() {
             ))}
           </tbody>
         </table>
+      </div>
+
+      <div className="card" style={{ borderColor: "#86efac" }}>
+        <h2>⚡ Chấm nhanh cả lớp — khỏi chấm từng em</h2>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+          <button type="button" className={`btn${fastMode === "class" ? " btn-primary" : ""}`}
+            onClick={() => setFastMode("class")}>1. Chấm cả lớp theo 1 tiêu chí</button>
+          <button type="button" className={`btn${fastMode === "grid" ? " btn-primary" : ""}`}
+            onClick={() => setFastMode("grid")}>2. Bảng chấm nhanh</button>
+          <button type="button" className={`btn${fastMode === "auto" ? " btn-primary" : ""}`}
+            onClick={() => setFastMode("auto")}>3. Tự động từ điểm thi</button>
+        </div>
+        {fastMode === "class" && (
+          <div>
+            <p className="muted">Chọn một tiêu chí, tích các em đạt (hoặc vi phạm), bấm chấm một lần cho tất cả.</p>
+            <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", alignItems: "end" }}>
+              <label>Tiêu chí
+                <select className="input" value={bulkCrit} onChange={(e) => setBulkCrit(e.target.value)}>
+                  <optgroup label="🌿 Tích cực">
+                    {POS_CRIT.map((c) => <option key={c.id} value={`pos:${c.id}`}>{c.id}. {c.name} (+{c.points})</option>)}
+                  </optgroup>
+                  <optgroup label="🍂 Cần cải thiện">
+                    {NEG_CRIT.map((c) => <option key={c.id} value={`neg:${c.id}`}>{c.id}. {c.name} ({c.points})</option>)}
+                  </optgroup>
+                </select>
+              </label>
+              <label>Tìm học sinh
+                <input className="input" value={bulkSearch} placeholder="Gõ tên…"
+                  onChange={(e) => setBulkSearch(e.target.value)} />
+              </label>
+              <button type="button" className="btn"
+                onClick={() => setBulkChecked(new Set(tree.map((s) => s.id)))}>Chọn tất cả</button>
+              <button type="button" className="btn"
+                onClick={() => setBulkChecked(new Set())}>Bỏ chọn hết</button>
+              <button type="button" className="btn btn-primary" disabled={saving || !bulkChecked.size}
+                onClick={() => {
+                  const [type, critId] = bulkCrit.split(":");
+                  void applyBulk([...bulkChecked].map((studentId) =>
+                    ({ studentId, type, critId: Number(critId) })));
+                }}>
+                ✅ Chấm cho {bulkChecked.size} em đã chọn
+              </button>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(220px,1fr))", gap: 6, marginTop: 12 }}>
+              {tree.filter((s) => normalizeName(s.name).includes(normalizeName(bulkSearch))).map((s) => (
+                <label key={s.id} style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>
+                  <input type="checkbox" checked={bulkChecked.has(s.id)}
+                    onChange={(e) => setBulkChecked((prev) => {
+                      const next = new Set(prev);
+                      if (e.target.checked) next.add(s.id); else next.delete(s.id);
+                      return next;
+                    })} />
+                  <span>{s.stt}. {s.name} <span className="muted">({s.monthPoints}đ)</span></span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+        {fastMode === "grid" && (
+          <div style={{ overflowX: "auto" }}>
+            <p className="muted">Tích các ô thường chấm trong buổi học, xong bấm lưu tất cả một lần.</p>
+            <table className="tbl">
+              <thead><tr><th>STT</th><th>Họ và tên</th>
+                {GRID_CRIT.map((c) => (
+                  <th key={`${c.type}:${c.id}`} title={c.name}>
+                    {c.short}<br /><span style={{ color: c.points > 0 ? "#16a34a" : "#dc2626" }}>
+                      {c.points > 0 ? "+" : ""}{c.points}</span>
+                  </th>))}
+              </tr></thead>
+              <tbody>
+                {tree.map((s) => (
+                  <tr key={s.id}><td>{s.stt}</td><td>{s.name}</td>
+                    {GRID_CRIT.map((c) => {
+                      const key = `${s.id}:${c.type}:${c.id}`;
+                      return (
+                        <td key={key} style={{ textAlign: "center" }}>
+                          <input type="checkbox" checked={gridChecked.has(key)}
+                            onChange={(e) => setGridChecked((prev) => {
+                              const next = new Set(prev);
+                              if (e.target.checked) next.add(key); else next.delete(key);
+                              return next;
+                            })} />
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+              <button type="button" className="btn btn-primary" disabled={saving || !gridChecked.size}
+                onClick={() => void applyBulk([...gridChecked].map((key) => {
+                  const [studentId, type, critId] = key.split(":");
+                  return { studentId: Number(studentId), type, critId: Number(critId) };
+                }))}>
+                💾 Lưu tất cả ({gridChecked.size} ô đã tích)
+              </button>
+              <button type="button" className="btn" onClick={() => setGridChecked(new Set())}>Bỏ tích hết</button>
+            </div>
+          </div>
+        )}
+        {fastMode === "auto" && (
+          <div>
+            <p className="muted">
+              Trang tự chấm từ điểm thi thật tháng <strong>{month}</strong>: Có tham gia thi online +1
+              (không nộp khi lớp có thi: −1), mốc điểm thi thử theo điểm cao nhất trong tháng
+              (2–3,5: +1 · 3,5–5: +2 · 5–6,5: +5 · từ 6,5: +10), điểm lần sau cao hơn lần trước +2.
+              Mỗi tiêu chí chỉ tính một lần trong tháng — bấm lại không cộng trùng.
+            </p>
+            <button type="button" className="btn btn-primary" disabled={saving}
+              onClick={() => void applyAuto()}>
+              🤖 Tự chấm tiêu chí từ điểm thi tháng {month}
+            </button>
+          </div>
+        )}
       </div>
 
       {selected && (

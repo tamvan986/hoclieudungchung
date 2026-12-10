@@ -99,6 +99,50 @@ export function monthStats(events: CriterionEvent[], month: string): MonthStats 
   return { points, viol, dishonesty, eligible: points >= 30 && viol <= 1 && !dishonesty };
 }
 export const currentMonth = () => new Date().toISOString().slice(0, 7);
+
+/** Tự động chấm tiêu chí từ điểm thi thật trong tháng (idempotent):
+ *  - Có tham gia thi online (+1) nếu có bài nộp trong tháng;
+ *    Không tham gia thi online (−1) nếu lớp có bài thi trong tháng mà em không nộp.
+ *  - Mốc điểm thi thử theo điểm CAO NHẤT trong tháng (chỉ một mốc 14–17).
+ *  - Điểm lần sau cao hơn lần trước (+2) nếu bài mới nhất trong tháng
+ *    cao hơn bài liền trước (trong tháng hoặc trước đó).
+ *  Mỗi tiêu chí tự động chỉ tính MỘT lần trong tháng: nếu tháng đó đã có
+ *  sự kiện cùng loại + cùng mã tiêu chí (tự động hay thầy chấm tay) thì bỏ qua,
+ *  bấm nút tự động nhiều lần không cộng trùng. Riêng mốc điểm: đã có bất kỳ
+ *  mốc 14–17 nào trong tháng thì không cộng mốc nữa. */
+export interface DatedScore { at: string; score: number }
+export interface AutoItem { type: "pos" | "neg"; critId: number }
+export function autoCriteriaForStudent(
+  history: DatedScore[], month: string, classHadExamInMonth: boolean
+): AutoItem[] {
+  const sorted = [...history].sort((a, b) => a.at.localeCompare(b.at));
+  const inMonth = sorted.filter((s) => s.at.slice(0, 7) === month);
+  const out: AutoItem[] = [];
+  if (inMonth.length) {
+    out.push({ type: "pos", critId: 13 });
+    const best = Math.max(...inMonth.map((s) => s.score));
+    if (best >= 6.5) out.push({ type: "pos", critId: 17 });
+    else if (best >= 5) out.push({ type: "pos", critId: 16 });
+    else if (best >= 3.5) out.push({ type: "pos", critId: 15 });
+    else if (best >= 2) out.push({ type: "pos", critId: 14 });
+    const latest = inMonth[inMonth.length - 1];
+    const prev = sorted.filter((s) => s.at < latest.at).pop();
+    if (prev && latest.score > prev.score) out.push({ type: "pos", critId: 12 });
+  } else if (classHadExamInMonth) {
+    out.push({ type: "neg", critId: 9 });
+  }
+  return out;
+}
+export function planAutoCriteria(
+  history: DatedScore[], events: CriterionEvent[], month: string, classHadExamInMonth: boolean
+): AutoItem[] {
+  const done = new Set(events.filter((e) => e.date.slice(0, 7) === month)
+    .map((e) => `${e.type}:${e.critId}`));
+  const bandDone = [14, 15, 16, 17].some((id) => done.has(`pos:${id}`));
+  return autoCriteriaForStudent(history, month, classHadExamInMonth)
+    .filter((it) => !done.has(`${it.type}:${it.critId}`))
+    .filter((it) => !(bandDone && it.type === "pos" && it.critId >= 14 && it.critId <= 17));
+}
 /** Trọng số phân cụm: điểm thi và điểm tiêu chí tháng (quy thang 10). */
 export interface ClusterWeights { score: number; criteria: number }
 export const DEFAULT_WEIGHTS: ClusterWeights = { score: 1, criteria: 0.6 };
@@ -177,6 +221,7 @@ export interface StudentScores {
   name: string;
   stt: number;
   scores: number[]; // theo thời gian, thang 10
+  scoreHistory?: DatedScore[]; // điểm kèm ngày nộp (cho chấm tự động)
   events?: CriterionEvent[];
   note?: string;
 }

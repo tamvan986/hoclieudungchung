@@ -31,6 +31,7 @@ export default async function Header() {
             { href: "/admin/exams/assign", label: "Giao đề & Phòng thi", icon: "🚪" },
             { href: "/admin/results", label: "Kết quả & Chấm điểm", icon: "✅" },
             { href: "/admin/cay-hanh-phuc", label: "Cây Hạnh Phúc", icon: "🌳" },
+            { href: "/admin/analytics", label: "Thống kê nội dung sai", icon: "📊" },
           ],
         },
         {

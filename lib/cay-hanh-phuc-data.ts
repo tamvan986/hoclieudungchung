@@ -63,10 +63,16 @@ export async function loadClassScores(
     }
   }
 
-  return roster.map((s, i) => ({
-    id: s.id, name: s.name, stt: i + 1,
-    scores: (byId.get(s.id) ?? []).sort((a, b) => a.at - b.at).map((v) => v.score),
-  }));
+  return roster.map((s, i) => {
+    const hist = (byId.get(s.id) ?? []).sort((a, b) => a.at - b.at);
+    return {
+      id: s.id, name: s.name, stt: i + 1,
+      scores: hist.map((v) => v.score),
+      scoreHistory: hist.map((v) => ({
+        at: v.at ? new Date(v.at).toISOString() : "", score: v.score,
+      })),
+    };
+  });
 }
 
 export interface CayExtras {
