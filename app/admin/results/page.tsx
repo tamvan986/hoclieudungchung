@@ -6,6 +6,7 @@ import { getDb, isDbConfigured } from "@/lib/db";
 import { classes, exams, rooms, submissions } from "@/lib/db/schema";
 import { scoreSubmission } from "@/lib/scoring";
 import { fmtDateTimeVN, fmtDurationSeconds } from "@/lib/exam-window";
+import ResultsExamPicker from "@/components/ResultsExamPicker";
 
 export const dynamic = "force-dynamic";
 
@@ -148,29 +149,10 @@ export default async function ResultsPage({
       <h1>Kết quả &amp; Chấm điểm</h1>
 
       <div className="card">
-        <form method="get" action="/admin/results">
-          <label className="label" htmlFor="examId">
-            Chọn đề thi để xem kết quả
-          </label>
-          <div className="form-row">
-            <select
-              id="examId"
-              name="examId"
-              className="select"
-              defaultValue={selectedExam ? String(selectedExam.id) : ""}
-            >
-              <option value="">— Chọn đề thi —</option>
-              {myExams.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.title} ({e.subject} lớp {e.grade})
-                </option>
-              ))}
-            </select>
-            <button className="btn btn-primary" type="submit">
-              Xem kết quả
-            </button>
-          </div>
-        </form>
+        <ResultsExamPicker
+          exams={myExams.map((e) => ({ id: e.id, title: e.title, subject: e.subject, grade: e.grade }))}
+          selectedExamId={selectedExam ? String(selectedExam.id) : ""}
+        />
         {myExams.length === 0 && (
           <p className="muted">
             Chưa có đề thi nào. Hãy tạo đề thi trước.
