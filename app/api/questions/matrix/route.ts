@@ -50,6 +50,7 @@ export async function POST(req: Request) {
     const chapters = Array.isArray(body?.chapters)
       ? body.chapters.filter((c: unknown) => typeof c === "string")
       : [];
+    const grade = ["10", "11", "12"].includes(String(body?.grade)) ? String(body.grade) : "";
     const levels = Array.isArray(body?.levels)
       ? body.levels.filter((c: unknown) => typeof c === "string")
       : [];
@@ -81,11 +82,12 @@ export async function POST(req: Request) {
     const pool: MatrixPoolItem[] = rows.map((r) => ({
       id: r.id,
       type: r.type as BankQuestionType,
+      grade: r.grade,
       chapter: r.chapter,
       level: r.level,
       content: r.content,
     }));
-    const available = countByTypeLevel(pool, chapters);
+    const available = countByTypeLevel(pool, chapters, grade);
 
     if (body?.availableOnly === true) {
       return NextResponse.json({ ok: true, available });
@@ -101,7 +103,7 @@ export async function POST(req: Request) {
         pool,
         body.replace.type,
         Array.isArray(body.replace.excludeIds) ? body.replace.excludeIds : [],
-        { chapters, levels: replaceLevel }
+        { chapters, levels: replaceLevel, grade }
       );
       if (!item)
         return errorResponse(
@@ -122,9 +124,9 @@ export async function POST(req: Request) {
       if (picked.length !== body.pickedIds.length)
         return errorResponse("Có câu trong bản xem trước không còn trong ngân hàng. Hãy bốc thử lại.", 400);
     } else if (matrix) {
-      ({ picked, shortages } = pickLevelMatrix(pool, matrix, { chapters }));
+      ({ picked, shortages } = pickLevelMatrix(pool, matrix, { chapters, grade }));
     } else {
-      const legacy = pickMatrix(pool, counts, { chapters, levels });
+      const legacy = pickMatrix(pool, counts, { chapters, levels, grade });
       picked = legacy.picked;
       legacyShortageText = legacy.shortages
         .map((s) => {
@@ -157,6 +159,7 @@ export async function POST(req: Request) {
         picked: picked.map((p) => ({
           id: p.id,
           type: p.type,
+          grade: p.grade || grade,
           chapter: p.chapter,
           level: p.level,
           content: p.content,
@@ -182,7 +185,7 @@ export async function POST(req: Request) {
         teacherId: session.id,
         title,
         subject: "Toán",
-        grade: "12",
+        grade: grade || "12",
         durationMinutes:
           Number.isFinite(durationMinutes) && durationMinutes > 0
             ? Math.round(durationMinutes)

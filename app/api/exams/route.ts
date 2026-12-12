@@ -13,8 +13,11 @@ import {
   requireTeacher,
 } from "@/lib/api-helpers";
 import { matchesSearch } from "@/lib/search-text";
+import { convertFiguresToBlob } from "@/lib/figure-blob";
+import { trackPayload } from "@/lib/usage";
 
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
 
 function countQuestions(parts: ExamParts): number {
   return (
@@ -83,19 +86,14 @@ export async function GET(req: Request) {
         tfCount: partLen("tf"),
         shortCount: partLen("short"),
         essayCount: partLen("essay"),
-        rawTotalPoints: sql<number>`(
-          coalesce((select sum(coalesce((e->>'points')::numeric, 0)) from jsonb_array_elements(coalesce(${exams.parts}->'mcq', '[]'::jsonb)) e), 0)
-          + coalesce((select sum(coalesce((e->>'pointsPerStatement')::numeric, 0.25) * coalesce(jsonb_array_length(e->'statements'), 0)) from jsonb_array_elements(coalesce(${exams.parts}->'tf', '[]'::jsonb)) e), 0)
-          + coalesce((select sum(coalesce((e->>'points')::numeric, 0)) from jsonb_array_elements(coalesce(${exams.parts}->'short', '[]'::jsonb)) e), 0)
-          + coalesce((select sum(coalesce((e->>'points')::numeric, 0)) from jsonb_array_elements(coalesce(${exams.parts}->'essay', '[]'::jsonb)) e), 0)
-        )::float8`,
         ...(full ? { parts: exams.parts } : {}),
       })
       .from(exams)
       .leftJoin(teachers, eq(teachers.id, exams.teacherId))
       .where(and(...conds))
-      .orderBy(desc(exams.updatedAt));
-    return NextResponse.json({
+      .orderBy(desc(exams.updatedAt))
+      .limit(Math.min(500, Math.max(1, Number(sp.get("limit")) || 300)));
+    const payload = {
       exams: rows.filter((e) => matchesSearch(e.title, q)).map((e) => ({
         id: e.id,
         title: e.title,
@@ -114,12 +112,14 @@ export async function GET(req: Request) {
           short: e.shortCount,
           essay: e.essayCount,
         },
-        rawTotalPoints: Number(e.rawTotalPoints),
+        rawTotalPoints: Number(e.totalPoints),
         ...(full ? { parts: (e as { parts?: ExamParts }).parts ?? emptyParts() } : {}),
         createdAt: e.createdAt,
         updatedAt: e.updatedAt,
       })),
-    });
+    };
+    void trackPayload(db, JSON.stringify(payload).length);
+    return NextResponse.json(payload);
   } catch (e) {
     return errorResponse(
       e instanceof Error ? e.message : "Không tải được kho đề thi.",
@@ -149,7 +149,7 @@ export async function POST(req: Request) {
     const durationMinutes = Number(body?.durationMinutes);
     const totalPoints = Number(body?.totalPoints);
     const status = body?.status === "published" ? "published" : "draft";
-    const parts = normalizeParts(body?.parts);
+    const parts = (await convertFiguresToBlob(normalizeParts(body?.parts))).value;
     const inserted = await db
       .insert(exams)
       .values({

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { getSession } from "@/lib/auth";
 import { getDb, isDbConfigured } from "@/lib/db";
 import { classes, exams, rooms, submissions } from "@/lib/db/schema";
@@ -47,7 +47,7 @@ export default async function ResultsPage({
 
   const db = getDb();
   const myExams = await db
-    .select()
+    .select({ id: exams.id, title: exams.title, subject: exams.subject, grade: exams.grade, totalPoints: exams.totalPoints })
     .from(exams)
     .where(eq(exams.teacherId, session.id));
   const selectedExam =
@@ -73,28 +73,25 @@ export default async function ResultsPage({
   }[] = [];
 
   if (selectedExam) {
-    const examRooms = await db
-      .select()
-      .from(rooms)
-      .where(eq(rooms.examId, selectedExam.id));
+    const [examRooms, myClasses, partsRows] = await Promise.all([
+      db.select({ id: rooms.id, name: rooms.name }).from(rooms).where(eq(rooms.examId, selectedExam.id)),
+      db.select({ id: classes.id, name: classes.name }).from(classes).where(eq(classes.teacherId, session.id)),
+      db.select({ parts: exams.parts }).from(exams).where(eq(exams.id, selectedExam.id)).limit(1),
+    ]);
+    const selectedParts = partsRows[0]?.parts ?? { mcq: [], tf: [], short: [], essay: [] };
     roomList = examRooms.map((r) => ({ id: r.id, name: r.name }));
     const roomMap = new Map(examRooms.map((r) => [r.id, r.name]));
     const roomIds = examRooms.map((r) => r.id);
 
-    const myClasses = await db
-      .select()
-      .from(classes)
-      .where(eq(classes.teacherId, session.id));
     const classMap = new Map(myClasses.map((c) => [c.id, c.name]));
 
     const allSubs =
       roomIds.length === 0
         ? []
         : await db
-            .select()
+            .select({ id: submissions.id, studentName: submissions.studentName, classId: submissions.classId, roomId: submissions.roomId, answers: submissions.answers, essayScores: submissions.essayScores, attemptNo: submissions.attemptNo, durationSeconds: submissions.durationSeconds, tabExitCount: submissions.tabExitCount, submittedAt: submissions.submittedAt })
             .from(submissions)
-            .where(inArray(submissions.roomId, roomIds));
-    // Chỉ bài ĐÃ NỘP mới là kết quả; lượt đang làm dở bỏ qua.
+            .where(and(inArray(submissions.roomId, roomIds), isNotNull(submissions.submittedAt)));
     const subs = allSubs.filter(
       (x): x is typeof x & { submittedAt: Date } => x.submittedAt !== null
     );
@@ -102,7 +99,7 @@ export default async function ResultsPage({
     const totalPoints = Number(selectedExam.totalPoints) || 10;
     tableRows = subs.map((s) => {
       const sc = scoreSubmission(
-        selectedExam.parts,
+        selectedParts,
         s.answers,
         s.essayScores,
         totalPoints

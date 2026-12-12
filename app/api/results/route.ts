@@ -59,7 +59,7 @@ export async function GET(req: NextRequest) {
   }
 
   // Phòng thuộc các đề của teacher (lọc theo examId / roomId nếu có).
-  let myRooms = await db.select().from(rooms);
+  let myRooms = myExams.length ? await db.select().from(rooms).where(inArray(rooms.examId,[...myExamIds])) : [];
   myRooms = myRooms.filter((r) => myExamIds.has(r.examId));
   if (examId !== null) myRooms = myRooms.filter((r) => r.examId === examId);
   if (roomId !== null) {

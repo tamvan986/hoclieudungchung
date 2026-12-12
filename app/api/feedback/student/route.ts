@@ -70,7 +70,7 @@ export async function POST(req: NextRequest) {
         .filter((s) => s.submittedAt && s.studentName === myName)
         .sort((a, b) => (b.submittedAt!.getTime() - a.submittedAt!.getTime()))
     : [];
-  const teacherExams = await db.select().from(exams).where(eq(exams.teacherId, cls.teacherId));
+  const teacherExams = await db.select({id:exams.id,title:exams.title,status:exams.status,totalPoints:exams.totalPoints,parts:exams.parts}).from(exams).where(eq(exams.teacherId, cls.teacherId));
   const examMap = new Map(teacherExams.map((e) => [e.id, e]));
   const attempts = subs.flatMap((s) => {
     const exam = examMap.get(roomMap.get(s.roomId)?.examId ?? 0);

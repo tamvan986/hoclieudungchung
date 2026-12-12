@@ -9,6 +9,9 @@ import {
 } from "@/lib/api-helpers";
 
 export const dynamic = "force-dynamic";
+// Thống kê/chuyên đề ngân hàng ít đổi: nhớ đệm 30 giây theo giáo viên+scope,
+// mỗi lần lọc/phân trang chỉ còn 2 truy vấn (danh sách + tổng số).
+const statsCache = new Map<string, { at: number; statRows: unknown[]; chapterRows: unknown[]; levelRows: unknown[] }>();
 
 /**
  * GET — ngân hàng câu hỏi thấy được: câu của mình + câu đồng nghiệp chia sẻ.
@@ -24,6 +27,7 @@ export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams;
   const type = sp.get("type") || "";
   const chapter = sp.get("chapter") || "";
+  const grade = sp.get("grade") || "";
   const level = sp.get("level") || "";
   const q = (sp.get("q") || "").trim();
   const scope = sp.get("scope") || "all";
@@ -42,6 +46,7 @@ export async function GET(req: Request) {
     const conds = [visible];
     if (type) conds.push(eq(questions.type, type));
     if (chapter) conds.push(eq(questions.chapter, chapter));
+    if (grade) conds.push(eq(questions.grade, grade));
     if (level) conds.push(eq(questions.level, level));
     if (q) {
       conds.push(
@@ -53,6 +58,9 @@ export async function GET(req: Request) {
       );
     }
     const where = and(...conds);
+    const cacheKey = `${session.id}|${scope}`;
+    const cachedStats = statsCache.get(cacheKey);
+    const freshStats = cachedStats && Date.now() - cachedStats.at < 30_000 ? cachedStats : null;
     const [rows, totalRows, statRows, chapterRows, levelRows] = await Promise.all([
       db
         .select({
@@ -60,6 +68,7 @@ export async function GET(req: Request) {
           teacherId: questions.teacherId,
           type: questions.type,
           content: questions.content,
+          grade: questions.grade,
           chapter: questions.chapter,
           level: questions.level,
           sourceTitle: questions.sourceTitle,
@@ -75,7 +84,7 @@ export async function GET(req: Request) {
         .offset((page - 1) * pageSize),
       db.select({ n: count() }).from(questions).where(where),
       // Thống kê toàn bộ phần thấy được (không theo bộ lọc), đếm bằng SQL.
-      db
+      freshStats ? Promise.resolve(freshStats.statRows as never[]) : db
         .select({
           total: count(),
           mine: sql<number>`count(*) filter (where ${questions.teacherId} = ${session.id})::int`,
@@ -84,6 +93,9 @@ export async function GET(req: Request) {
           tf: sql<number>`count(*) filter (where ${questions.type} = 'tf')::int`,
           short: sql<number>`count(*) filter (where ${questions.type} = 'short')::int`,
           unclassified: sql<number>`count(*) filter (where ${questions.chapter} = 'Chưa phân loại' or ${questions.level} = 'Chưa phân loại')::int`,
+          grade10: sql<number>`count(*) filter (where ${questions.grade} = '10')::int`,
+          grade11: sql<number>`count(*) filter (where ${questions.grade} = '11')::int`,
+          grade12: sql<number>`count(*) filter (where ${questions.grade} = '12')::int`,
         })
         .from(questions)
         // Thống kê luôn tính trên của mình + dùng chung, không theo scope lọc,
@@ -91,12 +103,12 @@ export async function GET(req: Request) {
         .where(
           or(eq(questions.teacherId, session.id), eq(questions.shared, true))
         ),
-      db
+      freshStats ? Promise.resolve(freshStats.chapterRows as never[]) : db
         .selectDistinct({ chapter: questions.chapter })
         .from(questions)
         .where(visible),
       // Số câu sẵn có dạng × mức độ để đặt ma trận (của mình + dùng chung).
-      db
+      freshStats ? Promise.resolve(freshStats.levelRows as never[]) : db
         .select({
           type: questions.type,
           level: questions.level,
@@ -108,6 +120,7 @@ export async function GET(req: Request) {
         )
         .groupBy(questions.type, questions.level),
     ]);
+    if (!freshStats) statsCache.set(cacheKey, { at: Date.now(), statRows, chapterRows, levelRows });
     const byTypeLevel: Record<string, Record<string, number>> = {};
     for (const r of levelRows) {
       byTypeLevel[r.type] = byTypeLevel[r.type] || {};
@@ -130,6 +143,7 @@ export async function GET(req: Request) {
         id: r.id,
         type: r.type,
         content: r.content,
+        grade: r.grade,
         chapter: r.chapter,
         level: r.level,
         sourceTitle: r.sourceTitle,

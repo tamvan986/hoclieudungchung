@@ -31,6 +31,7 @@ export async function POST(req: Request) {
     const type = typeof body.type === "string" ? body.type.trim() : "";
     const chapter =
       typeof body.chapter === "string" ? body.chapter.trim().slice(0, 128) : "";
+    const grade = ["10", "11", "12"].includes(String(body?.grade)) ? String(body.grade) : "";
     const level =
       typeof body.level === "string" ? body.level.trim().slice(0, 32) : "";
     if (type && !TYPES.includes(type))
@@ -43,6 +44,7 @@ export async function POST(req: Request) {
     ];
     if (type) conds.push(eq(questions.type, type));
     if (chapter) conds.push(eq(questions.chapter, chapter));
+    if (grade) conds.push(eq(questions.grade, grade));
     if (level) conds.push(eq(questions.level, level));
 
     const updated = await db
@@ -65,7 +67,7 @@ export async function POST(req: Request) {
     ]);
     const mine = mineRows[0]?.n ?? 0;
     const mineShared = sharedRows[0]?.n ?? 0;
-    const filtered = Boolean(type || chapter || level);
+    const filtered = Boolean(type || chapter || level || grade);
     const message = shared
       ? updated.length > 0
         ? `Đã chia sẻ thêm ${updated.length} câu${filtered ? " theo bộ lọc" : ""}. Hiện ${mineShared}/${mine} câu của thầy đang được chia sẻ cho giáo viên.`

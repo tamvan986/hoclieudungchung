@@ -26,26 +26,19 @@ export async function GET(req: Request) {
   // của mọi giáo viên. Mặc định: học liệu của mình.
   const scope = new URL(req.url).searchParams.get("scope");
   try {
-    const rows =
-      scope === "shared"
-        ? await db
-            .select()
-            .from(materials)
-            .where(inArray(materials.visibility, ["shared", "public"]))
-            .orderBy(desc(materials.createdAt))
-        : await db
-            .select()
-            .from(materials)
-            .where(eq(materials.teacherId, session.id))
-            .orderBy(desc(materials.createdAt));
-    const teacherRows = await db
-      .select({ id: teachers.id, name: teachers.name })
-      .from(teachers);
-    const nameById = new Map(teacherRows.map((t) => [t.id, t.name]));
+    const rows = await db
+      .select({ material: materials, ownerName: teachers.name })
+      .from(materials)
+      .leftJoin(teachers, eq(teachers.id, materials.teacherId))
+      .where(scope === "shared"
+        ? inArray(materials.visibility, ["shared", "public"])
+        : eq(materials.teacherId, session.id))
+      .orderBy(desc(materials.createdAt))
+      .limit(200);
     return NextResponse.json({
-      materials: rows.map((m) => ({
+      materials: rows.map(({ material: m, ownerName }) => ({
         ...materialJson(m),
-        ownerName: nameById.get(m.teacherId) ?? "Giáo viên",
+        ownerName: ownerName ?? "Giáo viên",
         isMine: m.teacherId === session.id,
       })),
     });

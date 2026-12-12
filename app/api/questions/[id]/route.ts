@@ -7,7 +7,7 @@ import {
   requireDb,
   requireTeacher,
 } from "@/lib/api-helpers";
-import { CHAPTERS, LEVELS } from "@/lib/question-bank";
+import { CHAPTERS, LEVELS, gradeOfChapter } from "@/lib/question-bank";
 
 export const dynamic = "force-dynamic";
 
@@ -25,8 +25,12 @@ export async function PATCH(
   try {
     const body = await req.json().catch(() => ({}));
     const patch: Record<string, unknown> = {};
-    if (typeof body?.chapter === "string" && body.chapter.trim())
+    if (typeof body?.chapter === "string" && body.chapter.trim()) {
       patch.chapter = body.chapter.trim().slice(0, 128);
+      // Đổi chuyên đề thì khối đi theo chuyên đề đó.
+      patch.grade = gradeOfChapter(patch.chapter as string);
+    }
+    if (["10", "11", "12", ""].includes(body?.grade)) patch.grade = body.grade;
     if (typeof body?.level === "string" && body.level.trim())
       patch.level = body.level.trim().slice(0, 32);
     if (typeof body?.shared === "boolean") patch.shared = body.shared;

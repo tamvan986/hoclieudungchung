@@ -5,7 +5,7 @@
 // Nhập sai bị đếm và khóa tạm 1 phút sau 5 lần (theo IP).
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 import { getDb, isDbConfigured } from "@/lib/db";
 import { exams, rooms } from "@/lib/db/schema";
 import {
@@ -82,7 +82,8 @@ export async function POST(req: NextRequest) {
     .from(rooms)
     .where(eq(rooms.classId, cls.id))
     .orderBy(desc(rooms.createdAt));
-  const examRows = await db.select().from(exams);
+  const examIds = [...new Set(roomRows.map((r) => r.examId))];
+  const examRows = examIds.length ? await db.select({id:exams.id,title:exams.title,subject:exams.subject,grade:exams.grade,status:exams.status}).from(exams).where(inArray(exams.id, examIds)) : [];
   const examById = new Map(examRows.map((e) => [e.id, e]));
   const openRooms = roomRows
     .map((r) => {

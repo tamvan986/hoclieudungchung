@@ -10,8 +10,11 @@ import {
   requireDb,
   requireTeacher,
 } from "@/lib/api-helpers";
+import { convertFiguresToBlob } from "@/lib/figure-blob";
+import { trackPayload } from "@/lib/usage";
 
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
 
 async function ownExam(db: Db, teacherId: number, id: number) {
   const rows = await db
@@ -82,12 +85,14 @@ export async function GET(_req: Request, { params }: Ctx) {
       .from(teachers)
       .where(eq(teachers.id, e.teacherId))
       .limit(1);
-    return NextResponse.json({
+    const payload = {
       exam: toJson(e, {
         isMine: e.teacherId === session.id,
         ownerName: ownerRows[0]?.name ?? "Giáo viên",
       }),
-    });
+    };
+    void trackPayload(db, JSON.stringify(payload).length);
+    return NextResponse.json(payload);
   } catch (err) {
     return errorResponse(
       err instanceof Error ? err.message : "Không tải được đề thi.",
@@ -133,7 +138,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
       patch.shared = body.shared;
     }
     if (body?.parts !== undefined) {
-      patch.parts = normalizeParts(body.parts);
+      patch.parts = (await convertFiguresToBlob(normalizeParts(body.parts))).value;
     }
     const updated = await db
       .update(exams)

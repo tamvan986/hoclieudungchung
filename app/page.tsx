@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { and, count, eq, isNotNull } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { getSession } from "@/lib/auth";
 import { getDb, isDbConfigured } from "@/lib/db";
-import { classes, exams, rooms, students, submissions, teachers } from "@/lib/db/schema";
+import { teachers } from "@/lib/db/schema";
 import GeminiKeyForm from "@/components/GeminiKeyForm";
 import PinEntry from "@/components/PinEntry";
 import { trialBadgeText, type TrialState } from "@/lib/trial";
@@ -66,33 +66,15 @@ export default async function HomePage() {
     try {
       const db = getDb();
       // Đếm bằng SQL aggregate, không tải toàn bộ bản ghi về máy chủ.
-      const [keyRows, classRows, studentRows, examRows, subRows] =
-        await Promise.all([
-          db
-            .select({
-              geminiApiKey: teachers.geminiApiKey,
-              role: teachers.role,
-              isPro: teachers.isPro,
-              trialUsesLeft: teachers.trialUsesLeft,
-            })
-            .from(teachers)
-            .where(eq(teachers.id, session.id))
-            .limit(1),
-          db.select({ n: count() }).from(classes).where(eq(classes.teacherId, session.id)),
-          db
-            .select({ n: count() })
-            .from(students)
-            .innerJoin(classes, eq(classes.id, students.classId))
-            .where(eq(classes.teacherId, session.id)),
-          db.select({ n: count() }).from(exams).where(eq(exams.teacherId, session.id)),
-          // Chỉ đếm bài đã nộp, không đếm lượt đang làm dở.
-          db
-            .select({ n: count() })
-            .from(submissions)
-            .innerJoin(rooms, eq(rooms.id, submissions.roomId))
-            .innerJoin(exams, eq(exams.id, rooms.examId))
-            .where(and(eq(exams.teacherId, session.id), isNotNull(submissions.submittedAt))),
-        ]);
+      const [keyRows, countRows] = await Promise.all([
+        db.select({ geminiApiKey: teachers.geminiApiKey, role: teachers.role, isPro: teachers.isPro, trialUsesLeft: teachers.trialUsesLeft }).from(teachers).where(eq(teachers.id, session.id)).limit(1),
+        db.execute(sql`SELECT
+          (SELECT count(*)::int FROM classes WHERE teacher_id=${session.id}) AS classes,
+          (SELECT count(*)::int FROM students s JOIN classes c ON c.id=s.class_id WHERE c.teacher_id=${session.id}) AS students,
+          (SELECT count(*)::int FROM exams WHERE teacher_id=${session.id}) AS exams,
+          (SELECT count(*)::int FROM submissions sb JOIN rooms r ON r.id=sb.room_id JOIN exams e ON e.id=r.exam_id WHERE e.teacher_id=${session.id} AND sb.submitted_at IS NOT NULL) AS submissions`),
+      ]);
+      const cnt = (Array.isArray(countRows) ? countRows[0] : (countRows as { rows?: Record<string, unknown>[] }).rows?.[0]) ?? {};
       hasKey = Boolean(keyRows[0]?.geminiApiKey);
       if (keyRows[0]) {
         trial = {
@@ -101,12 +83,7 @@ export default async function HomePage() {
           trialUsesLeft: keyRows[0].trialUsesLeft,
         };
       }
-      stats = {
-        classCount: classRows[0]?.n ?? 0,
-        studentCount: studentRows[0]?.n ?? 0,
-        examCount: examRows[0]?.n ?? 0,
-        submissionCount: subRows[0]?.n ?? 0,
-      };
+      stats = { classCount: Number(cnt.classes ?? 0), studentCount: Number(cnt.students ?? 0), examCount: Number(cnt.exams ?? 0), submissionCount: Number(cnt.submissions ?? 0) };
     } catch (e) {
       dbError =
         e instanceof Error ? e.message : "Không tải được dữ liệu từ database.";

@@ -10,7 +10,7 @@ import {
 } from "@/lib/class-pin";
 import { findClassByPin, loadRoster } from "@/lib/room-access";
 import { loadCayExtras, loadClassScores, mergeCriteria } from "@/lib/cay-hanh-phuc-data";
-import { buildTree, STAGES } from "@/lib/cay-hanh-phuc";
+import { buildTree, currentMonth, STAGES } from "@/lib/cay-hanh-phuc";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +65,10 @@ export async function POST(req: NextRequest) {
       group: me.group, x: me.x, y: me.y,
       monthPoints: me.monthPoints, viol: me.viol, eligible: me.eligible, stt: me.stt,
       promotion: extras.promotions.find((x) => x.studentId === studentId) ?? null,
+      month: currentMonth(), dishonesty: me.dishonesty,
+      // Chi tiết tiêu chí tháng này của CHÍNH em (không của bạn khác)
+      events: me.events.filter((e) => e.date.slice(0, 7) === currentMonth())
+        .map((e) => ({ date: e.date, type: e.type, name: e.name, points: e.points })),
     },
     // Riêng tư: bạn cùng lớp hoàn toàn ẩn danh — không tên, không điểm,
     // chỉ lá theo giai đoạn/nhóm và chấm ẩn danh trên biểu đồ.

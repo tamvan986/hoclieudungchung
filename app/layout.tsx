@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import Header from "@/components/Header";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
+import UsageBanner from "@/components/UsageBanner";
+import { getSession } from "@/lib/auth";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -14,14 +16,16 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { themeColor: "#2563eb" };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const session = await getSession();
   return (
     <html lang="vi">
       <head>
+        <link rel="preconnect" href="https://cdn.jsdelivr.net" crossOrigin="anonymous" />
         <link
           rel="stylesheet"
           href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"
@@ -39,7 +43,7 @@ export default function RootLayout({
       <body>
         <ServiceWorkerRegister />
         <Header />
-        <main className="container">{children}</main>
+        <main className="container">{session?.role === "admin" && <UsageBanner />}{children}</main>
         <footer className="footer">
           Powered by Gemini Free Tier &amp; KaTeX Math Engine
         </footer>

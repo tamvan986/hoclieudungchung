@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { count, desc, eq, inArray } from "drizzle-orm";
+import { count, desc, eq } from "drizzle-orm";
 import { classes, students } from "@/lib/db/schema";
 import {
   errorResponse,
@@ -21,18 +21,13 @@ export async function GET() {
   if (isErrorResponse(db)) return db;
   try {
     const rows = await db
-      .select()
+      .select({ id: classes.id, name: classes.name, pinHash: classes.pinHash, createdAt: classes.createdAt, studentCount: count(students.id) })
       .from(classes)
+      .leftJoin(students, eq(students.classId, classes.id))
       .where(eq(classes.teacherId, session.id))
+      .groupBy(classes.id)
       .orderBy(desc(classes.createdAt));
-    const counts = rows.length
-      ? await db
-          .select({ classId: students.classId, n: count() })
-          .from(students)
-          .where(inArray(students.classId, rows.map((c) => c.id)))
-          .groupBy(students.classId)
-      : [];
-    const countByClass = new Map(counts.map((c) => [c.classId, c.n]));
+    const countByClass = new Map(rows.map((c) => [c.id, c.studentCount]));
     return NextResponse.json({
       classes: rows.map((c) => ({
         id: c.id,
