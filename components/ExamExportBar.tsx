@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { VARIANT_COUNTS } from "@/lib/exam-variants";
 import { fileNameFromContentDisposition } from "@/lib/download-filename";
+import { useEcoMode } from "./useEcoMode";
 
 export interface ExamExportBarProps {
   examId?: number;
@@ -21,6 +22,7 @@ export default function ExamExportBar({
   preview,
   compact = false,
 }: ExamExportBarProps) {
+  const eco = useEcoMode();
   const [codes, setCodes] = useState(4);
   // Định dạng công thức khi xuất Word: Equation (mặc định, máy nào cũng
   // mở được) hoặc MathType (nhấp đúp sửa bằng MathType như đề gốc).
@@ -179,6 +181,7 @@ export default function ExamExportBar({
           🖨 PDF đáp án/lời giải
         </a>
       </div>
+      {!eco && (
       <div
         style={{
           display: "flex",
@@ -228,6 +231,7 @@ export default function ExamExportBar({
           Mã 101, 102... đảo câu và phương án, bảng đáp án từng mã ở cuối file.
         </span>
       </div>
+      )}
       {error && (
         <div className="alert alert-error" style={{ marginTop: "0.6rem" }}>
           {error}
@@ -248,7 +252,7 @@ export default function ExamExportBar({
       }}
     >
       <div style={{ fontWeight: 800, marginBottom: "0.55rem", color: "#312e81" }}>
-        📄 Xuất đề &amp; trộn mã đề
+        📄 {eco ? "Xuất đề" : "Xuất đề & trộn mã đề"}
         {preview && !examId
           ? " — xuất ngay từ bản xem trước, chưa cần lưu đề"
           : ""}

@@ -8,6 +8,7 @@ import {
   requireTeacher,
 } from "@/lib/api-helpers";
 import { CHAPTERS, LEVELS, gradeOfChapter } from "@/lib/question-bank";
+import { ecoGuard } from "@/lib/eco-mode-server";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,13 @@ export async function PATCH(
     if (["10", "11", "12", ""].includes(body?.grade)) patch.grade = body.grade;
     if (typeof body?.level === "string" && body.level.trim())
       patch.level = body.level.trim().slice(0, 32);
-    if (typeof body?.shared === "boolean") patch.shared = body.shared;
+    if (typeof body?.shared === "boolean") {
+      if (body.shared) {
+        const ecoBlock = await ecoGuard();
+        if (ecoBlock) return ecoBlock;
+      }
+      patch.shared = body.shared;
+    }
     if (Object.keys(patch).length === 0)
       return errorResponse("Không có thay đổi nào.", 400);
     // Nhãn lạ vẫn nhận (giáo viên tự đặt tên chương), chỉ chặn chuỗi rỗng ở trên.

@@ -3,6 +3,7 @@
 //   mcqCount, tfCount}. Trả {title, parts}.
 // Nếu AI trả thiếu câu trả lời ngắn / tự luận thì gọi thêm một lượt chỉ
 // để bổ sung đúng phần thiếu. Thiếu Gemini API Key -> 503; lỗi Gemini -> 502.
+import { ecoGuard } from "../../../../lib/eco-mode-server";
 import { NextResponse } from "next/server";
 import { getSession } from "../../../../lib/auth";
 import {
@@ -27,6 +28,8 @@ function asInt(v: unknown, fallback: number): number {
 }
 
 export async function POST(req: Request) {
+  const ecoBlock = await ecoGuard();
+  if (ecoBlock) return ecoBlock;
   const session = await getSession();
   if (!session) {
     return NextResponse.json(

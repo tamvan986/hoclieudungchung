@@ -12,6 +12,7 @@ import {
 } from "@/lib/api-helpers";
 import { convertFiguresToBlob } from "@/lib/figure-blob";
 import { trackPayload } from "@/lib/usage";
+import { ecoGuard } from "@/lib/eco-mode-server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -135,6 +136,10 @@ export async function PATCH(req: Request, { params }: Ctx) {
       patch.status = body.status;
     }
     if (typeof body?.shared === "boolean") {
+      if (body.shared) {
+        const ecoBlock = await ecoGuard();
+        if (ecoBlock) return ecoBlock;
+      }
       patch.shared = body.shared;
     }
     if (body?.parts !== undefined) {

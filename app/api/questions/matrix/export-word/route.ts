@@ -9,6 +9,7 @@ import {
   requireTeacher,
 } from "@/lib/api-helpers";
 import { loadPreviewParts } from "@/lib/preview-exam";
+import { ecoGuard } from "@/lib/eco-mode-server";
 import { contentDisposition } from "@/lib/download-filename";
 import { buildExamDocx, buildMultiExamDocx } from "@/lib/word-export";
 import {
@@ -50,6 +51,10 @@ export async function POST(req: Request) {
     const answers = body?.answers !== false;
     const solutions = body?.solutions === true;
     const codes = normalizeVariantCount(body?.codes);
+    if (codes > 1) {
+      const ecoBlock = await ecoGuard();
+      if (ecoBlock) return ecoBlock;
+    }
     const seed =
       typeof body?.seed === "string" && body.seed ? body.seed : loaded.seed;
 

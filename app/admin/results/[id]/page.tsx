@@ -9,6 +9,7 @@ import { MathText } from "@/components/Katex";
 import FeedbackComposer from "@/components/FeedbackComposer";
 import { PART_TITLES, tfScoringLabel, type EssayScores } from "@/lib/exam-types";
 import { fmtDateTimeVN, fmtDurationSeconds } from "@/lib/exam-window";
+import { isEcoMode } from "@/lib/eco-mode-server";
 
 export const dynamic = "force-dynamic";
 
@@ -224,6 +225,7 @@ export default async function ResultDetailPage({
 }) {
   const session = await getSession();
   if (!session) redirect("/login");
+  const eco = await isEcoMode();
   const { id } = await params;
   const query = await searchParams;
   const submissionId = Number(id);
@@ -552,6 +554,8 @@ export default async function ResultDetailPage({
             </button>
           </form>
 
+          {!eco && (
+            <>
           <h3>Chấm bằng AI</h3>
           <p className="muted">
             Bấm “Chấm bằng AI” cho từng câu — điểm AI sẽ được lưu ngay, giáo
@@ -570,6 +574,8 @@ export default async function ResultDetailPage({
               </button>
             </form>
           ))}
+            </>
+          )}
         </div>
       )}
     </div>

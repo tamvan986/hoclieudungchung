@@ -9,6 +9,7 @@ import {
   normalizeVariantCount,
 } from "@/lib/exam-variants";
 import ExamPrint from "@/components/ExamPrint";
+import { isEcoMode } from "@/lib/eco-mode-server";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,8 @@ export default async function QuestionsPrintPage({
         “Bốc thử xem trước” rồi bấm In/PDF nhé.
       </p>
     );
-  const codes = normalizeVariantCount(sp.codes);
+  // Chế độ tiết kiệm: chỉ in một mã đề, không trộn hàng loạt.
+  const codes = (await isEcoMode()) ? 1 : normalizeVariantCount(sp.codes);
   const seed = typeof sp.seed === "string" && sp.seed ? sp.seed : loaded.seed;
   const variants =
     codes > 1

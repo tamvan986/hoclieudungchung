@@ -6,6 +6,7 @@
 import { put } from "@vercel/blob";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
+import { ecoGuard } from "@/lib/eco-mode-server";
 import {
   BLOB_NOT_CONFIGURED_MESSAGE,
   SERVER_UPLOAD_MAX_BYTES,
@@ -18,6 +19,8 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
+  const ecoBlock = await ecoGuard();
+  if (ecoBlock) return ecoBlock;
   if (!blobConfigured()) {
     return NextResponse.json(
       { error: BLOB_NOT_CONFIGURED_MESSAGE },

@@ -4,6 +4,7 @@
 // tính lại totalScore bằng scoreSubmission rồi cập nhật submission.
 // Trả {score, maxScore, comment, totalScore}.
 // Thiếu DB -> 503; thiếu Gemini API Key -> 503; lỗi Gemini -> 502.
+import { ecoGuard } from "../../../../lib/eco-mode-server";
 import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getSession } from "../../../../lib/auth";
@@ -23,6 +24,8 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
+  const ecoBlock = await ecoGuard();
+  if (ecoBlock) return ecoBlock;
   const session = await getSession();
   if (!session) {
     return NextResponse.json(

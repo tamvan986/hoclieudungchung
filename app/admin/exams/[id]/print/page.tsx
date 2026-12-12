@@ -10,6 +10,7 @@ import {
   normalizeVariantCount,
 } from "@/lib/exam-variants";
 import ExamPrint from "@/components/ExamPrint";
+import { isEcoMode } from "@/lib/eco-mode-server";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +29,8 @@ export default async function ExamPrintPage({
   const [exam] = await db.select().from(exams).where(eq(exams.id, id)).limit(1);
   if (!exam || !canViewExam(exam, session.id))
     return <p className="alert alert-error">Không tìm thấy đề.</p>;
-  const codes = normalizeVariantCount(sp.codes);
+  // Chế độ tiết kiệm: chỉ in một mã đề, không trộn hàng loạt.
+  const codes = (await isEcoMode()) ? 1 : normalizeVariantCount(sp.codes);
   const seed = typeof sp.seed === "string" && sp.seed ? sp.seed : `exam-${exam.id}`;
   const variants =
     codes > 1

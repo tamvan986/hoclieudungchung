@@ -17,6 +17,7 @@ import {
 } from "@/lib/question-bank";
 import type { ExamParts } from "@/lib/exam-types";
 import { convertFiguresToBlob } from "@/lib/figure-blob";
+import { ecoGuard } from "@/lib/eco-mode-server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -35,6 +36,10 @@ export async function POST(req: Request) {
     const body = await req.json().catch(() => ({}));
     let examRows;
     if (body?.all === true) {
+      // Tách toàn bộ kho là thao tác nặng nhất: chặn khi tiết kiệm.
+      // Tách từng đề (examId) vẫn dùng được để dựng ngân hàng mẫu.
+      const ecoBlock = await ecoGuard();
+      if (ecoBlock) return ecoBlock;
       examRows = await db
         .select()
         .from(exams)

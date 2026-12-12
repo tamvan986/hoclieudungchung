@@ -14,6 +14,7 @@ import { getDb } from "../../../../../lib/db";
 import { exams } from "../../../../../lib/db/schema";
 import { buildExamDocx, buildMultiExamDocx } from "../../../../../lib/word-export";
 import { canViewExam } from "../../../../../lib/sharing";
+import { ecoGuard } from "../../../../../lib/eco-mode-server";
 import { contentDisposition } from "../../../../../lib/download-filename";
 import {
   makeExamVariants,
@@ -37,6 +38,10 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const answers = sp.get("answers") !== "0";
   const solutions = sp.get("solutions") === "1";
   const codes = normalizeVariantCount(sp.get("codes"));
+  if (codes > 1) {
+    const ecoBlock = await ecoGuard();
+    if (ecoBlock) return ecoBlock;
+  }
   const seed = sp.get("seed") || `exam-${exam.id}`;
   const mathType = sp.get("format") === "mathtype";
   const base = {

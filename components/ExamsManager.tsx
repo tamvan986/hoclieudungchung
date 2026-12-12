@@ -10,6 +10,7 @@ const MathText = dynamic(
 );
 import { GRADES, PART_TITLES, SUBJECTS, tfScoringLabel, type ExamParts } from "@/lib/exam-types";
 import ExamExportBar from "./ExamExportBar";
+import { useEcoMode } from "./useEcoMode";
 
 interface ExamItem {
   id: number;
@@ -30,6 +31,7 @@ interface ExamItem {
 }
 
 export default function ExamsManager() {
+  const eco = useEcoMode();
   const [exams, setExams] = useState<ExamItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -381,9 +383,11 @@ export default function ExamsManager() {
           >
             {importing ? importProgress || "Đang nhập đề..." : "Nhập đề từ file JSON"}
           </button>
-          <button className="btn" disabled={importing} onClick={extractAllToBank}>
-            Tách tất cả đề của tôi vào ngân hàng
-          </button>
+          {!eco && (
+            <button className="btn" disabled={importing} onClick={extractAllToBank}>
+              Tách tất cả đề của tôi vào ngân hàng
+            </button>
+          )}
           <Link href="/admin/questions" className="btn">
             Ngân hàng câu hỏi
           </Link>
@@ -401,14 +405,16 @@ export default function ExamsManager() {
         >
           Đề của tôi
         </button>
-        <button
-          className={`btn ${tab === "shared" ? "btn-primary" : ""}`}
-          onClick={() => setTab("shared")}
-        >
-          Đề dùng chung
-        </button>
+        {!eco && (
+          <button
+            className={`btn ${tab === "shared" ? "btn-primary" : ""}`}
+            onClick={() => setTab("shared")}
+          >
+            Đề dùng chung
+          </button>
+        )}
       </div>
-      {tab === "shared" && (
+      {!eco && tab === "shared" && (
         <p className="muted">
           Đề đồng nghiệp đã chia sẻ. Thầy xem, xuất Word hoặc sao chép về kho
           của mình để sửa và dùng; đề gốc của đồng nghiệp không sửa/xóa được.
@@ -559,13 +565,17 @@ export default function ExamsManager() {
                     >
                       Nhân bản
                     </button>{" "}
-                    <button
-                      className="btn btn-sm"
-                      disabled={busyId === e.id}
-                      onClick={() => similarExam(e)}
-                    >
-                      Đề tương tự AI
-                    </button>{" "}
+                    {!eco && (
+                      <>
+                        <button
+                          className="btn btn-sm"
+                          disabled={busyId === e.id}
+                          onClick={() => similarExam(e)}
+                        >
+                          Đề tương tự AI
+                        </button>{" "}
+                      </>
+                    )}
                     <a className="btn btn-sm" href={`/api/exams/${e.id}/export-word?answers=0`}>
                       Word (đề)
                     </a>{" "}
@@ -579,13 +589,17 @@ export default function ExamsManager() {
                     >
                       {e.status === "published" ? "Hủy xuất bản" : "Xuất bản"}
                     </button>{" "}
-                    <button
-                      className="btn btn-sm"
-                      disabled={busyId === e.id}
-                      onClick={() => toggleShared(e)}
-                    >
-                      {e.shared ? "Ngừng chia sẻ" : "Chia sẻ cho giáo viên"}
-                    </button>{" "}
+                    {!eco && (
+                      <>
+                        <button
+                          className="btn btn-sm"
+                          disabled={busyId === e.id}
+                          onClick={() => toggleShared(e)}
+                        >
+                          {e.shared ? "Ngừng chia sẻ" : "Chia sẻ cho giáo viên"}
+                        </button>{" "}
+                      </>
+                    )}
                     <button
                       className="btn btn-sm btn-danger"
                       disabled={busyId === e.id}

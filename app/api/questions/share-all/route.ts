@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { and, count, eq, ne } from "drizzle-orm";
 import { questions } from "@/lib/db/schema";
+import { ecoGuard } from "@/lib/eco-mode-server";
 import {
   errorResponse,
   isErrorResponse,
@@ -19,6 +20,8 @@ const TYPES = ["mcq", "tf", "short"];
  * không bao giờ đụng câu của đồng nghiệp.
  */
 export async function POST(req: Request) {
+  const ecoBlock = await ecoGuard();
+  if (ecoBlock) return ecoBlock;
   const session = await requireTeacher();
   if (isErrorResponse(session)) return session;
   const db = requireDb();

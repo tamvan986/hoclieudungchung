@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { desc, eq, inArray } from "drizzle-orm";
 import { materials, teachers } from "@/lib/db/schema";
 import { normalizeVisibility } from "@/lib/sharing";
+import { ecoGuard } from "@/lib/eco-mode-server";
 import {
   errorResponse,
   isErrorResponse,
@@ -53,6 +54,8 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const ecoBlock = await ecoGuard();
+  if (ecoBlock) return ecoBlock;
   const session = await requireTeacher();
   if (isErrorResponse(session)) return session;
   const db = requireDb();

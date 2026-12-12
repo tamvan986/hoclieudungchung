@@ -1,4 +1,5 @@
 // POST /api/ai/similar — {examId} -> sinh đề tương tự bằng Gemini, lưu thành đề mới.
+import { ecoGuard } from "../../../../lib/eco-mode-server";
 import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { getSession } from "../../../../lib/auth";
@@ -10,6 +11,8 @@ import { checkAiTrial, consumeAiUse } from "../../../../lib/trial";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export async function POST(req: Request) {
+  const ecoBlock = await ecoGuard();
+  if (ecoBlock) return ecoBlock;
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Chưa đăng nhập." }, { status: 401 });
   const body = (await req.json().catch(() => null)) as { examId?: unknown } | null;

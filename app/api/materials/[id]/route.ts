@@ -5,6 +5,7 @@ import { del } from "@vercel/blob";
 import { materials } from "@/lib/db/schema";
 import { MATERIAL_VISIBILITIES, normalizeVisibility } from "@/lib/sharing";
 import { blobConfigured } from "@/lib/material-upload";
+import { ecoGuard } from "@/lib/eco-mode-server";
 import {
   errorResponse,
   isErrorResponse,
@@ -49,8 +50,13 @@ export async function PATCH(
     patch.description = body.description.trim();
   if (typeof body?.grade === "string" && body.grade) patch.grade = body.grade;
   if (typeof body?.topic === "string") patch.topic = body.topic.trim();
-  if (MATERIAL_VISIBILITIES.includes(body?.visibility))
+  if (MATERIAL_VISIBILITIES.includes(body?.visibility)) {
+    if (normalizeVisibility(body.visibility) !== "private") {
+      const ecoBlock = await ecoGuard();
+      if (ecoBlock) return ecoBlock;
+    }
     patch.visibility = normalizeVisibility(body.visibility);
+  }
   const updated = await db
     .update(materials)
     .set(patch)

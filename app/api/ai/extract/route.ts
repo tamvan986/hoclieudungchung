@@ -1,6 +1,7 @@
 // POST /api/ai/extract — nhận file đề thi (PDF/DOCX/TXT/CSV/MD/ảnh),
 // dùng Gemini bóc tách thành ExamParts. Giới hạn file 100MB.
 // Thiếu Gemini API Key -> 503; lỗi Gemini -> 502.
+import { ecoGuard } from "../../../../lib/eco-mode-server";
 import { NextResponse } from "next/server";
 import { getSession } from "../../../../lib/auth";
 import { extractFileContent } from "../../../../lib/files";
@@ -20,6 +21,8 @@ const MAX_FILE_SIZE = 100 * 1024 * 1024; // 100MB
 const MAX_TEXT_CHARS = 150_000;
 
 export async function POST(req: Request) {
+  const ecoBlock = await ecoGuard();
+  if (ecoBlock) return ecoBlock;
   const session = await getSession();
   if (!session) {
     return NextResponse.json(

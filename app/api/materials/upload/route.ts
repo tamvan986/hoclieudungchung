@@ -11,6 +11,7 @@ import {
 import { issueSignedToken } from "@vercel/blob";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
+import { ecoGuard } from "@/lib/eco-mode-server";
 import {
   BLOB_NOT_CONFIGURED_MESSAGE,
   MATERIAL_ALLOWED_TYPES,
@@ -44,6 +45,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const ecoBlock = await ecoGuard();
+  if (ecoBlock) return ecoBlock;
   if (!blobConfigured()) {
     return NextResponse.json(
       { error: BLOB_NOT_CONFIGURED_MESSAGE },

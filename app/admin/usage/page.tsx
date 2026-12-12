@@ -33,6 +33,9 @@ export default function UsagePage() {
   const [calibrate, setCalibrate] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  // Chế độ tiết kiệm: mặc định bật, ẩn/chặn phần nặng để giảm dung lượng.
+  const [eco, setEco] = useState<boolean | null>(null);
+  const [ecoBusy, setEcoBusy] = useState(false);
 
   const load = useCallback(async () => {
     const r = await fetch("/api/admin/usage");
@@ -41,6 +44,40 @@ export default function UsagePage() {
     else setUsage(d.usage);
   }, []);
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    fetch("/api/admin/eco-mode")
+      .then((r) => r.json().catch(() => ({})))
+      .then((d) => setEco(d.eco !== false))
+      .catch(() => setEco(true));
+  }, []);
+
+  async function toggleEco() {
+    if (eco === null) return;
+    const next = !eco;
+    if (
+      !next &&
+      !confirm(
+        "Tắt Chế độ tiết kiệm? Các tính năng nặng (Học liệu, AI, chia sẻ hàng loạt, trộn mã đề) sẽ hiện lại và có thể làm tăng truyền dữ liệu Neon."
+      )
+    )
+      return;
+    setEcoBusy(true);
+    const r = await fetch("/api/admin/eco-mode", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ eco: next }),
+    });
+    setEcoBusy(false);
+    if (r.ok) {
+      setEco(next);
+      // Tải lại để menu và các nút nặng ẩn/hiện ngay theo trạng thái mới.
+      window.location.reload();
+    } else {
+      const d = await r.json().catch(() => ({}));
+      setMsg(d.error || "Không đổi được chế độ tiết kiệm.");
+    }
+  }
 
   async function saveCalibrate() {
     setBusy(true); setMsg("");
@@ -74,6 +111,39 @@ export default function UsagePage() {
   return (
     <div className="card">
       <h1>Dung lượng hệ thống (Neon miễn phí)</h1>
+      <div
+        style={{
+          border: "2px solid #bbf7d0",
+          background: "#f0fdf4",
+          borderRadius: "14px",
+          padding: "0.9rem 1rem",
+          marginBottom: "1rem",
+        }}
+      >
+        <div style={{ fontWeight: 800, marginBottom: "0.35rem" }}>
+          🌿 Chế độ tiết kiệm:{" "}
+          {eco === null ? "đang kiểm tra…" : eco ? "ĐANG BẬT" : "ĐANG TẮT"}
+        </div>
+        <p className="muted" style={{ marginTop: 0 }}>
+          Khi bật, trang ẩn Học liệu, Tạo đề AI, bóc tách/sinh đề/chấm tự
+          luận bằng AI, tách toàn bộ ngân hàng, chia sẻ hàng loạt và trộn
+          mã đề để giảm truyền dữ liệu Neon. Kho đề thi, nhập đề JSON,
+          ngân hàng câu hỏi, lớp &amp; phòng thi, PIN, kết quả, thống kê,
+          Cây Hạnh Phúc, phản hồi và thi thử vẫn dùng bình thường. Tắt chế
+          độ này sẽ hiện lại đầy đủ; không mất dữ liệu.
+        </p>
+        <button
+          className={eco ? "btn" : "btn btn-primary"}
+          onClick={toggleEco}
+          disabled={eco === null || ecoBusy}
+        >
+          {ecoBusy
+            ? "Đang đổi…"
+            : eco
+              ? "Tắt Chế độ tiết kiệm (hiện lại phần nặng)"
+              : "Bật Chế độ tiết kiệm"}
+        </button>
+      </div>
       <p>Tháng {usage.month}. Trang tự cảnh báo khi đạt 70%, 85%, 95% hạn mức để thầy xử lý trước khi bị tạm dừng.</p>
       <h3>Truyền dữ liệu: {gb(usage.transferBytes)} / {gb(usage.transferLimit)} ({usage.transferPercent.toFixed(1)}%)</h3>
       <Bar percent={usage.transferPercent} />

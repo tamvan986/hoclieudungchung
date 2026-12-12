@@ -7,11 +7,14 @@ import { put } from "@vercel/blob";
 import { NextResponse } from "next/server";
 import { getSession } from "../../../lib/auth";
 import { blobConfigured } from "../../../lib/material-upload";
+import { ecoGuard } from "../../../lib/eco-mode-server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
+  const ecoBlock = await ecoGuard();
+  if (ecoBlock) return ecoBlock;
   const session = await getSession();
   if (!session) {
     return NextResponse.json(

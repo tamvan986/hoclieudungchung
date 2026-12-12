@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { MathText } from "./Katex";
 import ExamExportBar from "./ExamExportBar";
+import { useEcoMode } from "./useEcoMode";
 import {
   BANK_TYPES,
   CHAPTERS,
@@ -127,6 +128,7 @@ const QuestionPreview = memo(function QuestionPreview({ item, showAnswers = true
 });
 
 export default function QuestionsManager() {
+  const eco = useEcoMode();
   const [items, setItems] = useState<BankItem[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -419,9 +421,11 @@ export default function QuestionsManager() {
       >
         <h1>Ngân hàng câu hỏi</h1>
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-          <button className="btn" disabled={busy} onClick={extractAll}>
-            Tách tất cả đề của tôi vào ngân hàng
-          </button>
+          {!eco && (
+            <button className="btn" disabled={busy} onClick={extractAll}>
+              Tách tất cả đề của tôi vào ngân hàng
+            </button>
+          )}
           <Link href="/admin/exams" className="btn">
             Kho đề thi
           </Link>
@@ -464,6 +468,7 @@ export default function QuestionsManager() {
         </div>
       )}
 
+      {!eco && (
       <div className="card">
         <h2>Chia sẻ ngân hàng cho giáo viên</h2>
         <p className="muted">
@@ -514,6 +519,7 @@ export default function QuestionsManager() {
           </p>
         )}
       </div>
+      )}
 
       <div className="card">
         <h2>Tạo đề theo ma trận</h2>
@@ -869,13 +875,15 @@ export default function QuestionsManager() {
                     ))}
                   </select>
                 </label>
-                <button
-                  className="btn btn-sm"
-                  disabled={busy}
-                  onClick={() => patchItem(item.id, { shared: !item.shared })}
-                >
-                  {item.shared ? "Ngừng chia sẻ" : "Chia sẻ cho giáo viên"}
-                </button>
+                {!eco && (
+                  <button
+                    className="btn btn-sm"
+                    disabled={busy}
+                    onClick={() => patchItem(item.id, { shared: !item.shared })}
+                  >
+                    {item.shared ? "Ngừng chia sẻ" : "Chia sẻ cho giáo viên"}
+                  </button>
+                )}
                 <button
                   className="btn btn-sm btn-danger"
                   disabled={busy}

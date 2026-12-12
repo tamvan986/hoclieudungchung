@@ -2,16 +2,19 @@ import Link from "next/link";
 import { getSession } from "@/lib/auth";
 import { getTrialState, trialBadgeText } from "@/lib/trial";
 import HeaderNav, { type NavGroup, type NavItem } from "@/components/HeaderNav";
+import { isEcoMode } from "@/lib/eco-mode-server";
 
 export default async function Header() {
   const session = await getSession();
+  // Chế độ tiết kiệm (mặc định bật): ẩn menu Học liệu và Tạo đề AI.
+  const eco = await isEcoMode();
   const trial = !session ? null : session.role === "admin"
     ? { role: "admin", isPro: true, trialUsesLeft: 0 }
     : await getTrialState(session.id);
 
   const publicItems: NavItem[] = [
     { href: "/", label: "Trang chủ", icon: "🏠" },
-    { href: "/hoc-lieu", label: "Kho học liệu", icon: "📚" },
+    ...(eco ? [] : [{ href: "/hoc-lieu", label: "Kho học liệu", icon: "📚" }]),
     { href: "/thi", label: "Vào lớp của em", icon: "🔑" },
     { href: "/thi-thu", label: "Thi thử", icon: "⏱️" },
   ];
@@ -20,7 +23,9 @@ export default async function Header() {
         {
           label: "Đề & Ngân hàng",
           items: [
-            { href: "/admin/exams/create", label: "Tạo đề AI", icon: "🤖" },
+            ...(eco
+              ? []
+              : [{ href: "/admin/exams/create", label: "Tạo đề AI", icon: "🤖" }]),
             { href: "/admin/exams", label: "Kho đề thi", icon: "🗂️" },
             { href: "/admin/questions", label: "Ngân hàng câu hỏi", icon: "❓" },
             { href: "/admin/mock-exams", label: "Đề thi thử", icon: "📝" },
@@ -37,10 +42,16 @@ export default async function Header() {
             { href: "/admin/feedback", label: "Phản hồi học sinh", icon: "💬" },
           ],
         },
-        {
-          label: "Học liệu",
-          items: [{ href: "/admin/materials", label: "Học liệu của tôi", icon: "📂" }],
-        },
+        ...(eco
+          ? []
+          : [
+              {
+                label: "Học liệu",
+                items: [
+                  { href: "/admin/materials", label: "Học liệu của tôi", icon: "📂" },
+                ],
+              },
+            ]),
         ...(session.role === "admin"
           ? [
               {

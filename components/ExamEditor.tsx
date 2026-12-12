@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { MathText } from "./Katex";
+import { useEcoMode } from "./useEcoMode";
 import {
   emptyParts,
   GRADES,
@@ -178,6 +179,7 @@ export default function ExamEditor({
   mode: "create" | "edit";
 }) {
   const router = useRouter();
+  const eco = useEcoMode();
   const [title, setTitle] = useState(initial?.title ?? "");
   const [subject, setSubject] = useState(initial?.subject ?? "Toán");
   const [grade, setGrade] = useState(initial?.grade ?? "12");
@@ -643,12 +645,16 @@ export default function ExamEditor({
         <button className={`tab ${tab === "manual" ? "active" : ""}`} onClick={() => setTab("manual")}>
           Soạn đề thủ công
         </button>
-        <button className={`tab ${tab === "upload" ? "active" : ""}`} onClick={() => setTab("upload")}>
-          Tải file đề có sẵn
-        </button>
-        <button className={`tab ${tab === "generate" ? "active" : ""}`} onClick={() => setTab("generate")}>
-          Sinh đề theo Mô tả / Ma trận
-        </button>
+        {!eco && (
+          <>
+            <button className={`tab ${tab === "upload" ? "active" : ""}`} onClick={() => setTab("upload")}>
+              Tải file đề có sẵn
+            </button>
+            <button className={`tab ${tab === "generate" ? "active" : ""}`} onClick={() => setTab("generate")}>
+              Sinh đề theo Mô tả / Ma trận
+            </button>
+          </>
+        )}
       </div>
 
       {notice && <div className="alert alert-ok">{notice}</div>}
@@ -682,7 +688,7 @@ export default function ExamEditor({
         </div>
       )}
 
-      {tab === "upload" && (
+      {!eco && tab === "upload" && (
         <div className="card">
           <h3 style={{ marginTop: 0 }}>Tải file đề có sẵn — AI bóc tách</h3>
           <p className="muted">
@@ -749,7 +755,7 @@ export default function ExamEditor({
         </div>
       )}
 
-      {tab === "generate" && (
+      {!eco && tab === "generate" && (
         <div className="card">
           <h3 style={{ marginTop: 0 }}>Sinh đề theo Mô tả / Ma trận</h3>
           <label className="label">Mô tả / Ma trận đề thi</label>
