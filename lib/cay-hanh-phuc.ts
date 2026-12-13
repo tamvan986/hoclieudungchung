@@ -64,8 +64,9 @@ export const POS_CRIT: Criterion[] = [
   { id: 13, name: "Có tham gia thi online", points: 1 },
   { id: 14, name: "2 ≤ Thi thử < 3.5", points: 1 },
   { id: 15, name: "3.5 ≤ Thi thử < 5", points: 2 },
-  { id: 16, name: "5 ≤ Thi thử < 6.5", points: 5 },
-  { id: 17, name: "Thi thử ≥ 6.5", points: 10 },
+  { id: 16, name: "5 ≤ Thi thử < 6.5", points: 3 },
+  { id: 17, name: "6.5 ≤ Thi thử < 8", points: 4 },
+  { id: 19, name: "Thi thử ≥ 8", points: 5 },
   { id: 18, name: "Giúp được bạn tiến bộ có minh chứng", points: 5 },
 ];
 export const NEG_CRIT: Criterion[] = [
@@ -103,13 +104,13 @@ export const currentMonth = () => new Date().toISOString().slice(0, 7);
 /** Tự động chấm tiêu chí từ điểm thi thật trong tháng (idempotent):
  *  - Có tham gia thi online (+1) nếu có bài nộp trong tháng;
  *    Không tham gia thi online (−1) nếu lớp có bài thi trong tháng mà em không nộp.
- *  - Mốc điểm thi thử theo điểm CAO NHẤT trong tháng (chỉ một mốc 14–17).
+ *  - Mốc điểm thi thử theo điểm CAO NHẤT trong tháng (chỉ một mốc 14–18).
  *  - Điểm lần sau cao hơn lần trước (+2) nếu bài mới nhất trong tháng
  *    cao hơn bài liền trước (trong tháng hoặc trước đó).
  *  Mỗi tiêu chí tự động chỉ tính MỘT lần trong tháng: nếu tháng đó đã có
  *  sự kiện cùng loại + cùng mã tiêu chí (tự động hay thầy chấm tay) thì bỏ qua,
  *  bấm nút tự động nhiều lần không cộng trùng. Riêng mốc điểm: đã có bất kỳ
- *  mốc 14–17 nào trong tháng thì không cộng mốc nữa. */
+ *  mốc điểm thi nào trong tháng thì không cộng mốc nữa. */
 export interface DatedScore { at: string; score: number }
 export interface AutoItem { type: "pos" | "neg"; critId: number }
 export function autoCriteriaForStudent(
@@ -121,7 +122,8 @@ export function autoCriteriaForStudent(
   if (inMonth.length) {
     out.push({ type: "pos", critId: 13 });
     const best = Math.max(...inMonth.map((s) => s.score));
-    if (best >= 6.5) out.push({ type: "pos", critId: 17 });
+    if (best >= 8) out.push({ type: "pos", critId: 19 });
+    else if (best >= 6.5) out.push({ type: "pos", critId: 17 });
     else if (best >= 5) out.push({ type: "pos", critId: 16 });
     else if (best >= 3.5) out.push({ type: "pos", critId: 15 });
     else if (best >= 2) out.push({ type: "pos", critId: 14 });
@@ -138,10 +140,10 @@ export function planAutoCriteria(
 ): AutoItem[] {
   const done = new Set(events.filter((e) => e.date.slice(0, 7) === month)
     .map((e) => `${e.type}:${e.critId}`));
-  const bandDone = [14, 15, 16, 17].some((id) => done.has(`pos:${id}`));
+  const bandDone = [14, 15, 16, 17, 19].some((id) => done.has(`pos:${id}`));
   return autoCriteriaForStudent(history, month, classHadExamInMonth)
     .filter((it) => !done.has(`${it.type}:${it.critId}`))
-    .filter((it) => !(bandDone && it.type === "pos" && it.critId >= 14 && it.critId <= 17));
+    .filter((it) => !(bandDone && it.type === "pos" && (it.critId >= 14 && it.critId <= 17) || it.critId === 19));
 }
 /** Trọng số phân cụm: điểm thi và điểm tiêu chí tháng (quy thang 10). */
 export interface ClusterWeights { score: number; criteria: number }
