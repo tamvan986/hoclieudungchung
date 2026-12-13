@@ -49,6 +49,29 @@ function roomStatus(r: RoomItem): { label: string; cls: string } {
   return { label: "Đang mở", cls: "badge-green" };
 }
 
+interface RoomGroup {
+  key: string;
+  rooms: RoomItem[];
+  first: RoomItem;
+}
+
+/** Gộp các phòng cùng đề + cùng cài đặt thành một dòng (nhiều lớp). */
+function groupRooms(list: RoomItem[]): RoomGroup[] {
+  const map = new Map<string, RoomGroup>();
+  for (const r of list) {
+    const key = [
+      r.examId, r.name, r.durationMinutes, r.openAt ?? "", r.closeAt ?? "",
+      r.maxAttempts, r.shuffleQuestions, r.shuffleAnswers,
+    ].join("|");
+    const g = map.get(key);
+    if (g) g.rooms.push(r);
+    else map.set(key, { key, rooms: [r], first: r });
+  }
+  for (const g of map.values())
+    g.rooms.sort((a, b) => a.className.localeCompare(b.className, "vi"));
+  return [...map.values()];
+}
+
 function fmtTime(v: string | null): string {
   return fmtDateTimeVN(v);
 }
@@ -63,7 +86,7 @@ export default function AssignManager() {
 
   const [examSearch, setExamSearch] = useState("");
   const [selectedExamId, setSelectedExamId] = useState<number | null>(null);
-  const [selectedClassId, setSelectedClassId] = useState<number | null>(null);
+  const [selectedClassIds, setSelectedClassIds] = useState<number[]>([]);
 
   const [roomName, setRoomName] = useState("");
   const [duration, setDuration] = useState(45);
@@ -76,7 +99,7 @@ export default function AssignManager() {
   const [copied, setCopied] = useState<string>("");
 
   // Sửa cài đặt một phòng đã tạo (thời hạn / khung giờ / số lần làm...).
-  const [editing, setEditing] = useState<RoomItem | null>(null);
+  const [editing, setEditing] = useState<RoomGroup | null>(null);
   const [editName, setEditName] = useState("");
   const [editDuration, setEditDuration] = useState(45);
   const [editMaxAttempts, setEditMaxAttempts] = useState(1);
@@ -127,7 +150,15 @@ export default function AssignManager() {
   }, [loadRooms]);
 
   const selectedExam = exams.find((e) => e.id === selectedExamId) ?? null;
-  const selectedClass = classes.find((c) => c.id === selectedClassId) ?? null;
+  const selectedClasses = classes.filter((c) => selectedClassIds.includes(c.id));
+  const classesWithPin = classes.filter((c) => c.hasPin);
+  const roomGroups = groupRooms(roomsList);
+
+  function toggleClass(id: number) {
+    setSelectedClassIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  }
   const filteredExams = exams.filter((e) => matchesSearch(e.title, examSearch));
 
   function pickExam(e: ExamItem) {
@@ -137,8 +168,8 @@ export default function AssignManager() {
   }
 
   async function createRoom() {
-    if (!selectedExamId || !selectedClassId) {
-      setError("Vui lòng chọn đề thi và lớp nhận đề.");
+    if (!selectedExamId || selectedClassIds.length === 0) {
+      setError("Vui lòng chọn đề thi và tích ít nhất một lớp nhận đề.");
       return;
     }
     if (!roomName.trim()) {
@@ -154,7 +185,7 @@ export default function AssignManager() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           examId: selectedExamId,
-          classId: selectedClassId,
+          classIds: selectedClassIds,
           name: roomName.trim(),
           durationMinutes: duration,
           maxAttempts,
@@ -169,8 +200,9 @@ export default function AssignManager() {
         setError(data?.error || "Không tạo được phòng thi.");
         return;
       }
+      const names = selectedClasses.map((c) => c.name).join(", ");
       setNotice(
-        `Đã tạo phòng thi "${data.room.name}". Học sinh vào trang chủ, nhập mã PIN của lớp là thấy phòng thi này.`
+        `Đã giao đề "${roomName.trim()}" cho ${selectedClasses.length} lớp: ${names}. Học sinh nhập mã PIN của lớp mình là hệ thống tự nhận lớp và hiện đề này.`
       );
       await loadRooms();
     } catch {
@@ -180,8 +212,9 @@ export default function AssignManager() {
     }
   }
 
-  function startEdit(r: RoomItem) {
-    setEditing(r);
+  function startEdit(g: RoomGroup) {
+    const r = g.first;
+    setEditing(g);
     setEditName(r.name);
     setEditDuration(r.durationMinutes);
     setEditMaxAttempts(r.maxAttempts ?? 1);
@@ -199,25 +232,31 @@ export default function AssignManager() {
     setError("");
     setNotice("");
     try {
-      const res = await fetch(`/api/rooms/by-id/${editing.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: editName.trim(),
-          durationMinutes: editDuration,
-          maxAttempts: editMaxAttempts,
-          openAt: editOpenAt ? new Date(editOpenAt).toISOString() : null,
-          closeAt: editCloseAt ? new Date(editCloseAt).toISOString() : null,
-          shuffleQuestions: editShuffleQ,
-          shuffleAnswers: editShuffleA,
-        }),
+      const payload = JSON.stringify({
+        name: editName.trim(),
+        durationMinutes: editDuration,
+        maxAttempts: editMaxAttempts,
+        openAt: editOpenAt ? new Date(editOpenAt).toISOString() : null,
+        closeAt: editCloseAt ? new Date(editCloseAt).toISOString() : null,
+        shuffleQuestions: editShuffleQ,
+        shuffleAnswers: editShuffleA,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data?.error || "Không sửa được phòng thi.");
-        return;
+      for (const r of editing.rooms) {
+        const res = await fetch(`/api/rooms/by-id/${r.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: payload,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setError(data?.error || "Không sửa được phòng thi.");
+          await loadRooms();
+          return;
+        }
       }
-      setNotice(`Đã sửa cài đặt phòng thi "${data.room.name}".`);
+      setNotice(
+        `Đã sửa cài đặt "${editName.trim()}" cho ${editing.rooms.length} lớp: ${editing.rooms.map((r) => r.className).join(", ")}.`
+      );
       setEditing(null);
       await loadRooms();
     } catch {
@@ -227,16 +266,20 @@ export default function AssignManager() {
     }
   }
 
-  async function deleteRoom(r: RoomItem) {
-    if (!confirm(`Xóa phòng thi "${r.name}"?`)) return;
+  async function deleteRooms(list: RoomItem[], label: string) {
+    if (!confirm(`Xóa ${label}? Bài làm của học sinh trong phòng này cũng bị xóa.`))
+      return;
     try {
-      const res = await fetch(`/api/rooms/by-id/${r.id}`, { method: "DELETE" });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data?.error || "Không xóa được phòng thi.");
-        return;
+      for (const r of list) {
+        const res = await fetch(`/api/rooms/by-id/${r.id}`, { method: "DELETE" });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setError(data?.error || "Không xóa được phòng thi.");
+          await loadRooms();
+          return;
+        }
       }
-      setNotice(`Đã xóa phòng thi "${r.name}".`);
+      setNotice(`Đã xóa ${label}.`);
       await loadRooms();
     } catch {
       setError("Không kết nối được máy chủ.");
@@ -311,38 +354,73 @@ export default function AssignManager() {
 
       {/* Bước 2 */}
       <div className="card">
-        <h2>Bước 2 — Chọn lớp nhận đề</h2>
+        <h2>Bước 2 — Tích chọn lớp nhận đề (giao một lần cho nhiều lớp)</h2>
+        <p className="muted">
+          Thầy chỉ giao đề một lần. Học sinh nhập mã PIN của lớp mình, hệ
+          thống tự nhận đúng lớp và hiện đề đã giao cho lớp đó.
+        </p>
         {classes.length === 0 && !loading ? (
           <p className="muted">
             Chưa có lớp nào. Hãy tạo lớp ở mục Quản lý lớp học trước.
           </p>
         ) : (
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-            {classes.map((c) => (
-              <button
-                key={c.id}
-                className="btn"
-                onClick={() => setSelectedClassId(c.id)}
-                style={
-                  selectedClassId === c.id
-                    ? { borderColor: "#2563eb", background: "#eff6ff", fontWeight: 700 }
-                    : undefined
+          <>
+            <label className="checkbox-row" style={{ fontWeight: 700 }}>
+              <input
+                type="checkbox"
+                checked={
+                  classesWithPin.length > 0 &&
+                  classesWithPin.every((c) => selectedClassIds.includes(c.id))
                 }
-              >
-                {c.name} ({c.studentCount} HS){c.hasPin ? "" : " — chưa có PIN"}
-              </button>
-            ))}
-          </div>
+                onChange={(e) =>
+                  setSelectedClassIds(
+                    e.target.checked ? classesWithPin.map((c) => c.id) : []
+                  )
+                }
+              />
+              Chọn tất cả các lớp đã có PIN ({classesWithPin.length} lớp)
+            </label>
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.5rem" }}>
+              {classes.map((c) => (
+                <label
+                  key={c.id}
+                  className="checkbox-row"
+                  style={{
+                    border: selectedClassIds.includes(c.id)
+                      ? "1px solid #2563eb"
+                      : "1px solid #e5e7eb",
+                    borderRadius: "0.5rem",
+                    padding: "0.5rem 0.75rem",
+                    background: selectedClassIds.includes(c.id) ? "#eff6ff" : "#fff",
+                    cursor: c.hasPin ? "pointer" : "not-allowed",
+                    opacity: c.hasPin ? 1 : 0.55,
+                    fontWeight: selectedClassIds.includes(c.id) ? 700 : undefined,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={!c.hasPin}
+                    checked={selectedClassIds.includes(c.id)}
+                    onChange={() => toggleClass(c.id)}
+                  />
+                  <span>
+                    {c.name} ({c.studentCount} HS)
+                    {c.hasPin ? "" : " — chưa có PIN"}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </>
         )}
-        {selectedClass && (
+        {selectedClasses.length > 0 && (
           <p style={{ marginTop: "0.5rem" }}>
-            Đã chọn lớp: <strong>{selectedClass.name}</strong>
+            Đã chọn {selectedClasses.length} lớp:{" "}
+            <strong>{selectedClasses.map((c) => c.name).join(", ")}</strong>
           </p>
         )}
-        {selectedClass && !selectedClass.hasPin && (
+        {classes.some((c) => !c.hasPin) && (
           <p className="alert alert-warn">
-            Lớp {selectedClass.name} chưa có mã PIN vào lớp nên học sinh chưa
-            vào thi được. Thầy vào mục{" "}
+            Lớp chưa có PIN thì chưa tích chọn được. Thầy vào mục{" "}
             <a href="/admin/classes">Lớp &amp; Học sinh</a> đặt mã PIN cho lớp
             trước, rồi quay lại giao đề.
           </p>
@@ -429,14 +507,20 @@ export default function AssignManager() {
           <button
             className="btn btn-primary"
             onClick={createRoom}
-            disabled={creating || !selectedExamId || !selectedClassId || !selectedClass?.hasPin}
+            disabled={creating || !selectedExamId || selectedClassIds.length === 0}
           >
-            {creating ? "Đang tạo..." : "Tạo phòng thi & Giao đề"}
+            {creating
+              ? "Đang giao..."
+              : selectedClassIds.length > 1
+                ? `Giao đề cho ${selectedClassIds.length} lớp`
+                : "Giao đề"}
           </button>
           {selectedExam && (
             <span className="muted" style={{ marginLeft: "0.75rem" }}>
               Đề: {selectedExam.title}
-              {selectedClass ? ` — Lớp: ${selectedClass.name}` : ""}
+              {selectedClasses.length > 0
+                ? ` — Lớp: ${selectedClasses.map((c) => c.name).join(", ")}`
+                : ""}
             </span>
           )}
         </div>
@@ -445,7 +529,7 @@ export default function AssignManager() {
       {/* Sửa cài đặt phòng đã tạo */}
       {editing && (
         <div className="card">
-          <h2>Sửa cài đặt phòng thi “{editing.name}”</h2>
+          <h2>Sửa cài đặt “{editing.first.name}” — áp dụng cho {editing.rooms.length} lớp: {editing.rooms.map((r) => r.className).join(", ")}</h2>
           <label className="label">Tên phòng thi</label>
           <input
             className="input"
@@ -545,10 +629,11 @@ export default function AssignManager() {
               </tr>
             </thead>
             <tbody>
-              {roomsList.map((r) => {
+              {roomGroups.map((g) => {
+                const r = g.first;
                 const st = roomStatus(r);
                 return (
-                  <tr key={r.id}>
+                  <tr key={g.key}>
                     <td>
                       <strong>{r.name}</strong>
                       <br />
@@ -559,7 +644,28 @@ export default function AssignManager() {
                       </span>
                     </td>
                     <td>{r.examTitle}</td>
-                    <td>{r.className}</td>
+                    <td>
+                      {g.rooms.map((room) => (
+                        <span key={room.id} style={{ display: "inline-block", marginRight: "0.35rem" }}>
+                          <span className="badge badge-green">{room.className}</span>
+                          {g.rooms.length > 1 && (
+                            <button
+                              className="btn btn-sm btn-danger"
+                              style={{ marginLeft: "0.15rem", padding: "0 0.35rem" }}
+                              title={`Xóa riêng lớp ${room.className}`}
+                              onClick={() =>
+                                void deleteRooms(
+                                  [room],
+                                  `phòng "${room.name}" của lớp ${room.className}`
+                                )
+                              }
+                            >
+                              ×
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                    </td>
                     <td>
                       <span className={`badge ${st.cls}`}>{st.label}</span>
                     </td>
@@ -567,10 +673,20 @@ export default function AssignManager() {
                       <button className="btn btn-sm" onClick={() => copyLink(r)}>
                         {copied === r.code ? "Đã sao chép ✓" : "Sao chép link vào lớp"}
                       </button>{" "}
-                      <button className="btn btn-sm" onClick={() => startEdit(r)}>
+                      <button className="btn btn-sm" onClick={() => startEdit(g)}>
                         Sửa cài đặt
                       </button>{" "}
-                      <button className="btn btn-sm btn-danger" onClick={() => deleteRoom(r)}>
+                      <button
+                        className="btn btn-sm btn-danger"
+                        onClick={() =>
+                          void deleteRooms(
+                            g.rooms,
+                            g.rooms.length > 1
+                              ? `phòng "${r.name}" của ${g.rooms.length} lớp (${g.rooms.map((x) => x.className).join(", ")})`
+                              : `phòng "${r.name}"`
+                          )
+                        }
+                      >
                         Xóa
                       </button>
                     </td>

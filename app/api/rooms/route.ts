@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { classes, exams, rooms } from "@/lib/db/schema";
 import type { Db } from "@/lib/db";
 import {
@@ -70,12 +70,14 @@ export async function GET() {
 }
 
 /**
- * POST — tạo phòng thi.
- * Body: { examId, classId, name, durationMinutes, openAt?, closeAt?,
+ * POST — giao một đề cho một hoặc nhiều lớp trong một lần.
+ * Body: { examId, classIds: number[] (hoặc classId cũ), name,
+ *         durationMinutes, openAt?, closeAt?,
  *         maxAttempts? (0 = không giới hạn, mặc định 1),
  *         shuffleQuestions?, shuffleAnswers? }
- * Lớp phải có mã PIN vào lớp trước (học sinh chỉ nhập PIN để vào).
- * Mã phòng nội bộ tự sinh, không hiện cho giáo viên/học sinh.
+ * Mỗi lớp vẫn có phòng riêng bên trong (kết quả/thống kê theo lớp không
+ * đổi); học sinh nhập PIN là hệ thống tự nhận lớp và hiện đề của lớp mình.
+ * Lớp phải có mã PIN vào lớp trước. Mã phòng nội bộ tự sinh.
  */
 export async function POST(req: Request) {
   const session = await requireTeacher();
@@ -85,9 +87,20 @@ export async function POST(req: Request) {
   try {
     const body = await req.json().catch(() => ({}));
     const examId = Number(body?.examId);
-    const classId = Number(body?.classId);
-    if (!Number.isInteger(examId) || !Number.isInteger(classId)) {
-      return errorResponse("Vui lòng chọn đề thi và lớp nhận đề.", 400);
+    const rawClassIds: unknown[] = Array.isArray(body?.classIds)
+      ? body.classIds
+      : body?.classId !== undefined
+        ? [body.classId]
+        : [];
+    const classIds: number[] = [
+      ...new Set(
+        rawClassIds
+          .map((v: unknown) => Number(v))
+          .filter((v: number) => Number.isInteger(v))
+      ),
+    ];
+    if (!Number.isInteger(examId) || classIds.length === 0) {
+      return errorResponse("Vui lòng chọn đề thi và ít nhất một lớp nhận đề.", 400);
     }
     const name = typeof body?.name === "string" ? body.name.trim() : "";
     if (!name) return errorResponse("Vui lòng nhập tên phòng thi.", 400);
@@ -102,17 +115,23 @@ export async function POST(req: Request) {
     const classRows = await db
       .select()
       .from(classes)
-      .where(and(eq(classes.id, classId), eq(classes.teacherId, session.id)))
-      .limit(1);
-    if (classRows.length === 0) {
-      return errorResponse("Lớp không tồn tại hoặc không phải lớp của bạn.", 404);
+      .where(
+        and(inArray(classes.id, classIds), eq(classes.teacherId, session.id))
+      );
+    if (classRows.length !== classIds.length) {
+      return errorResponse("Có lớp không tồn tại hoặc không phải lớp của bạn.", 404);
     }
-    if (!classRows[0].pinHash) {
+    const noPin = classRows.filter((c) => !c.pinHash);
+    if (noPin.length > 0) {
       return errorResponse(
-        `Lớp "${classRows[0].name}" chưa có mã PIN vào lớp. Thầy vào mục Lớp & Học sinh đặt mã PIN cho lớp trước, rồi giao đề.`,
+        `Lớp ${noPin.map((c) => `"${c.name}"`).join(", ")} chưa có mã PIN vào lớp. Thầy vào mục Lớp & Học sinh đặt mã PIN cho lớp trước, rồi giao đề.`,
         400
       );
     }
+    // Giữ đúng thứ tự lớp thầy đã tích chọn.
+    const orderedClasses = classIds.map(
+      (id) => classRows.find((c) => c.id === id)!
+    );
     const durationMinutes = Number(body?.durationMinutes);
     const openAt = body?.openAt ? new Date(body.openAt) : null;
     const closeAt = body?.closeAt ? new Date(body.closeAt) : null;
@@ -133,37 +152,49 @@ export async function POST(req: Request) {
         400
       );
     }
-    let code = randomCode(8);
-    for (let i = 0; i < 5; i++) {
-      const dup = await db
-        .select({ id: rooms.id })
-        .from(rooms)
-        .where(eq(rooms.code, code))
-        .limit(1);
-      if (dup.length === 0) break;
-      code = randomCode(8);
-    }
-    const inserted = await db
-      .insert(rooms)
-      .values({
+    const duration =
+      Number.isFinite(durationMinutes) && durationMinutes > 0
+        ? Math.round(durationMinutes)
+        : examRows[0].durationMinutes;
+    const usedCodes = new Set<string>();
+    const values = [];
+    for (const cls of orderedClasses) {
+      let code = randomCode(8);
+      for (let i = 0; i < 10; i++) {
+        if (!usedCodes.has(code)) {
+          const dup = await db
+            .select({ id: rooms.id })
+            .from(rooms)
+            .where(eq(rooms.code, code))
+            .limit(1);
+          if (dup.length === 0) break;
+        }
+        code = randomCode(8);
+      }
+      usedCodes.add(code);
+      values.push({
         examId,
-        classId,
+        classId: cls.id,
         name,
-        durationMinutes:
-          Number.isFinite(durationMinutes) && durationMinutes > 0
-            ? Math.round(durationMinutes)
-            : examRows[0].durationMinutes,
+        durationMinutes: duration,
         openAt,
         closeAt,
         maxAttempts: Math.round(maxAttemptsRaw),
         code,
         shuffleQuestions: Boolean(body?.shuffleQuestions),
         shuffleAnswers: Boolean(body?.shuffleAnswers),
-      })
-      .returning();
-    const r = inserted[0];
+      });
+    }
+    const inserted = await db.insert(rooms).values(values).returning();
+    const roomList = inserted.map((r) =>
+      roomJson(
+        r,
+        examRows[0].title,
+        orderedClasses.find((c) => c.id === r.classId)?.name ?? ""
+      )
+    );
     return NextResponse.json(
-      { room: roomJson(r, examRows[0].title, classRows[0].name) },
+      { room: roomList[0], rooms: roomList },
       { status: 201 }
     );
   } catch (e) {
