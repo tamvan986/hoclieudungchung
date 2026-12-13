@@ -262,16 +262,25 @@ export function buildTree(
     let x = s.scores.length ? avgOf(s.scores.slice(0, half)) : null;
     let y = s.scores.length ? avgOf(s.scores.slice(half).length ? s.scores.slice(half) : s.scores) : null;
     const events = s.events ?? [];
-    const ms = monthStats(events, month);
+    const ms0 = monthStats(events, month);
+    // Điểm thi quy ra điểm cây theo đúng tiêu chí của thầy (thi online +1,
+    // mốc 2-3,5:+1, 3,5-5:+2, 5-6,5:+5, >=6,5:+10, tiến bộ +2), tính ngay
+    // cả khi chưa bấm nút chấm tự động; đã ghi sự kiện thì không cộng trùng.
+    const classHad = students.some((t) => (t.scoreHistory ?? []).some((h) => h.at.slice(0, 7) === month));
+    const auto = planAutoCriteria(s.scoreHistory ?? [], events, month, classHad);
+    const autoPoints = auto.reduce((sum, it) => sum + ((it.type === "pos" ? POS_CRIT : NEG_CRIT).find((c) => c.id === it.critId)?.points ?? 0), 0);
+    const autoViol = auto.filter((it) => it.type === "neg").length;
+    const ms = { ...ms0, points: ms0.points + autoPoints, viol: ms0.viol + autoViol,
+      eligible: ms0.points + autoPoints >= 30 && ms0.viol + autoViol <= 1 && !ms0.dishonesty };
     const cAvg = events.length ? Math.max(0, Math.min(10, ms.points / 3)) : null;
     const composite = avg !== null && cAvg !== null && ws + wc > 0
       ? (ws * avg + wc * cAvg) / (ws + wc)
       : avg ?? cAvg;
     if (x === null && composite !== null) x = composite;
     if (y === null && composite !== null) y = composite;
-    // Giai đoạn theo điểm tháng như file gốc khi đã chấm tiêu chí;
-    // chưa chấm thì tạm theo điểm thi trung bình x 3.
-    const points = events.length ? ms.points : treePoints(composite);
+    // Giai đoạn CHỈ theo điểm tích lũy tháng (tiêu chí + điểm thi quy đổi),
+    // không lấy điểm thi trung bình nhân 3.
+    const points = ms.points;
     return {
       ...s, avg: r2(avg), latest: s.scores.length ? s.scores[s.scores.length - 1] : null,
       attempts: s.scores.length, x: r2(x), y: r2(y), points,
