@@ -19,7 +19,7 @@ export function CertificateView({ data }: { data: CertificateData }) {
       border: "3px double #16a34a", borderRadius: 16, padding: "28px 24px",
       textAlign: "center", background: "#f0fdf4", color: "#14532d", maxWidth: 640, margin: "0 auto",
     }}>
-      <div style={{ fontWeight: 700, letterSpacing: 1 }}>Trường THPT Ba Tri</div>
+      <div style={{ fontWeight: 700, letterSpacing: 1 }}>Trung tâm GDNN – GDTX Ba Tri</div>
       <div style={{ fontSize: 44, margin: "6px 0" }}>🌳</div>
       <h2 style={{ margin: "4px 0", letterSpacing: 1 }}>CHỨNG NHẬN THĂNG HẠNG</h2>
       <div style={{ fontSize: 15, letterSpacing: 1 }}>CÂY HẠNH PHÚC — HỌC TOÁN CÙNG THẦY TÂM</div>
@@ -51,7 +51,7 @@ export function printCertificate(data: CertificateData) {
 .cert{border:3px double #16a34a;border-radius:16px;padding:36px 32px;text-align:center;background:#f0fdf4}
 h2{letter-spacing:1px}.name{font-size:32px;font-weight:800}.sign{text-align:right;margin-top:36px;padding-right:40px}
 @media print{body{margin:12mm}}</style></head><body><div class="cert">
-<div><b>Trường THPT Ba Tri</b></div><div style="font-size:48px">🌳</div>
+<div><b>Trung tâm GDNN – GDTX Ba Tri</b></div><div style="font-size:48px">🌳</div>
 <h2>CHỨNG NHẬN THĂNG HẠNG</h2><div>CÂY HẠNH PHÚC — HỌC TOÁN CÙNG THẦY TÂM</div>
 <p style="margin-top:18px">Trân trọng chứng nhận học viên</p>
 <div class="name">${esc(data.name)}</div>
