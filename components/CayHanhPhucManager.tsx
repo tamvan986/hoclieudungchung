@@ -383,7 +383,12 @@ export default function CayHanhPhucManager() {
                 <td>{s.stt}</td><td>{s.name}</td>
                 <td>{STAGES[s.stageIdx].icon} {STAGES[s.stageIdx].name}</td>
                 <td>{s.monthPoints}</td><td>{s.viol}{s.dishonesty ? " ⚠️" : ""}</td>
-                <td>{s.eligible ? "🏆 Đủ" : "—"}</td>
+                <td>{s.eligible ? (
+                  <button type="button" className="btn btn-small btn-primary" title="Bấm để in chứng nhận thăng hạng"
+                    onClick={() => printCertificate({ name: s.name, className, stt: s.stt, points: s.monthPoints, month, stageIdx: s.stageIdx })}>
+                    🏆 In chứng nhận
+                  </button>
+                ) : "—"}</td>
                 <td><span className="badge" style={{ background: GROUP_COLORS[s.group], color: "#fff" }}>{s.group}</span></td>
                 <td>{s.avg ?? "—"}</td><td>{s.composite ?? "—"}</td><td>{s.latest ?? "—"}</td><td>{s.attempts}</td>
               </tr>
