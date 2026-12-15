@@ -8,6 +8,7 @@ import {
 } from "@/lib/cay-hanh-phuc";
 import { Scatter, TreeVisual } from "@/components/CayHanhPhucTree";
 import { CertificateView, printCertificate, type CertificateData } from "@/components/CayHanhPhucCertificate";
+import type { StudentStat } from "@/lib/analytics";
 
 interface Promotion { id: number; studentId: number; month: string; fromStage: number; toStage: number; points: number; eligible: boolean; createdAt: string }
 
@@ -31,7 +32,7 @@ export default function CayHanhPhucManager() {
   const [month, setMonth] = useState(currentMonth());
   const [selectedId, setSelectedId] = useState(0);
   const [detailId, setDetailId] = useState(0);
-  const [detailStats, setDetailStats] = useState<{ classId: number; students: any[] } | null>(null);
+  const [detailStats, setDetailStats] = useState<{ classId: number; students: StudentStat[] } | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [groupNotes, setGroupNotes] = useState<Record<string, string>>({});
   const [criteriaReady, setCriteriaReady] = useState(true);
@@ -717,7 +718,7 @@ export default function CayHanhPhucManager() {
         const trend = detail.x !== null && detail.y !== null
           ? Math.round((detail.y - detail.x) * 100) / 100 : null;
         const stat = detailStats?.classId === classId
-          ? detailStats.students.find((x: any) => normalizeName(x.name) === normalizeName(detail.name))
+          ? detailStats.students.find((x) => normalizeName(x.name) === normalizeName(detail.name))
           : null;
         const monthEvents = (detail.events ?? []).filter((e) => e.date.slice(0, 7) === month);
         const reason =
@@ -772,17 +773,17 @@ export default function CayHanhPhucManager() {
                       <p>{stat.attempts} lượt làm bài · TB {stat.avgScore ?? "—"}
                         {stat.tabExits > 0 ? ` · thoát màn hình ${stat.tabExits} lần` : ""}</p>
                       {stat.weakChapters?.length > 0
-                        ? <p><strong>Nội dung cần ôn:</strong> {stat.weakChapters.map((c: any) =>
+                        ? <p><strong>Nội dung cần ôn:</strong> {stat.weakChapters.map((c) =>
                             `${c.name} (sai ${c.wrongRate}%, ${c.wrong}/${c.total} câu)`).join(" · ")}</p>
                         : <p>Không có chương nào sai từ 40% trở lên.</p>}
                       {stat.chapters?.length > 0 && (
                         <table className="tbl"><thead><tr><th>Chương</th><th>Số câu</th><th>Sai</th><th>Tỉ lệ sai</th></tr></thead>
-                          <tbody>{stat.chapters.map((c: any) => (
+                          <tbody>{stat.chapters.map((c) => (
                             <tr key={c.name}><td>{c.name}</td><td>{c.total}</td><td>{c.wrong}</td><td>{c.wrongRate}%</td></tr>
                           ))}</tbody></table>
                       )}
                       {stat.levels?.length > 0 && (
-                        <p><strong>Theo mức độ:</strong> {stat.levels.map((c: any) =>
+                        <p><strong>Theo mức độ:</strong> {stat.levels.map((c) =>
                           `${c.name} sai ${c.wrongRate}% (${c.wrong}/${c.total})`).join(" · ")}</p>
                       )}
                     </div>)}
