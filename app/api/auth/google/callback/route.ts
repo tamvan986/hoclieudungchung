@@ -93,7 +93,7 @@ export async function GET(req: NextRequest) {
         username, passwordHash,
         name: (info.name ?? email).slice(0, 128),
         role: isFirst ? "admin" : "teacher",
-        isActive: true, trialUsesLeft: 5, isPro: isFirst,
+        isActive: true, trialUsesLeft: 1, isPro: isFirst,
         email, googleId,
       }).returning();
       teacher = created;

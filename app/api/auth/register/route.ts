@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
  * POST /api/auth/register — { username, password, name }
  * Giáo viên tự đăng ký (giống SimilarExam Studio): tài khoản đầu tiên là
  * quản trị viên + đã kích hoạt; các tài khoản sau là giáo viên dùng thử
- * 5 lượt AI miễn phí, quản trị viên kích hoạt ở /admin/accounts.
+ * 1 lượt AI miễn phí, quản trị viên kích hoạt ở /admin/accounts.
  */
 export async function POST(req: NextRequest) {
   let body: { username?: unknown; password?: unknown; name?: unknown };
@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
       name,
       role: isFirst ? "admin" : "teacher",
       isActive: true,
-      trialUsesLeft: 5,
+      trialUsesLeft: 1,
       isPro: isFirst,
     });
     const [created] = await db

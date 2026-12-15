@@ -22,7 +22,7 @@ export default function GoogleButton() {
           <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16 44 24 44z"/>
           <path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.7-.4-3.9z"/>
         </svg>
-        Đăng nhập bằng Google — dùng thử 5 lượt AI miễn phí
+        Đăng nhập bằng Google — dùng thử 1 lượt AI miễn phí
       </a>
     </div>
   );

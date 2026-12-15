@@ -126,7 +126,7 @@ export async function POST(req: NextRequest) {
       name,
       role,
       isActive: true,
-      trialUsesLeft: 5,
+      trialUsesLeft: 1,
       isPro: role === "admin",
     });
     const [created] = await db

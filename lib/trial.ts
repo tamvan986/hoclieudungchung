@@ -4,7 +4,7 @@ import { getDb } from "./db";
 import { teachers } from "./db/schema";
 
 /** Số lượt dùng AI miễn phí cho giáo viên tự đăng ký (giống SimilarExam Studio). */
-export const TRIAL_FREE_USES = 5;
+export const TRIAL_FREE_USES = 1;
 
 export interface TrialState {
   role: string;
@@ -49,7 +49,7 @@ export function trialBadgeText(t: TrialState): string {
 }
 
 export const TRIAL_EXHAUSTED_MESSAGE =
-  "Bạn đã dùng hết 5 lượt dùng thử miễn phí. Vui lòng liên hệ quản trị viên để được kích hoạt dùng không giới hạn. Các chức năng không dùng AI (kho đề, ngân hàng câu hỏi, phòng thi, thi thử, học liệu) vẫn dùng bình thường.";
+  "Bạn đã dùng hết 1 lượt dùng thử miễn phí. Vui lòng liên hệ quản trị viên để được kích hoạt dùng không giới hạn. Các chức năng không dùng AI (kho đề, ngân hàng câu hỏi, phòng thi, thi thử, học liệu) vẫn dùng bình thường.";
 
 async function loadTrial(teacherId: number): Promise<TrialState | null> {
   const db = getDb();

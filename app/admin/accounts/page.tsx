@@ -43,7 +43,7 @@ export default async function AdminAccountsPage() {
       <p className="muted">
         Tạo tài khoản cho giáo viên, đổi mật khẩu, phân quyền, khóa/mở khóa,
         kích hoạt dùng AI không giới hạn, cộng lượt dùng thử và xóa tài khoản.
-        Giáo viên tự đăng ký được dùng thử 5 lượt AI miễn phí.
+        Giáo viên tự đăng ký được dùng thử 1 lượt AI miễn phí.
       </p>
       {dbError ? (
         <div className="alert alert-error">{dbError}</div>

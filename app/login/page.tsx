@@ -31,7 +31,7 @@ export default async function LoginPage({
     ? (ERROR_MESSAGES[params.error] ?? "Đã xảy ra lỗi, vui lòng thử lại.")
     : null;
 
-  // Link đăng ký: tài khoản đầu tiên là quản trị, sau đó dùng thử 5 lượt.
+  // Link đăng ký: tài khoản đầu tiên là quản trị, sau đó dùng thử 1 lượt.
   let isFirst = false;
   let dbError = false;
   if (!isDbConfigured()) {
@@ -84,7 +84,7 @@ export default async function LoginPage({
           <>
             Chưa có tài khoản?{" "}
             <Link href="/register">
-              Đăng ký tài khoản giáo viên — dùng thử 5 lượt AI miễn phí
+              Đăng ký tài khoản giáo viên — dùng thử 1 lượt AI miễn phí
             </Link>
           </>
         )}

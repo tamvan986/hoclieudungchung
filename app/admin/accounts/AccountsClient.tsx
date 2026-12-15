@@ -324,7 +324,7 @@ export default function AccountsClient({
                         <span
                           className={`badge ${t.trialUsesLeft > 0 ? "badge-blue" : "badge-gray"}`}
                         >
-                          Dùng thử: còn {t.trialUsesLeft}/5 lượt
+                          Dùng thử: còn {t.trialUsesLeft}/1 lượt
                         </span>
                       )}
                     </td>
@@ -372,16 +372,16 @@ export default function AccountsClient({
                                 className="btn btn-sm"
                                 type="button"
                                 disabled={busy}
-                                title="Cộng thêm 5 lượt dùng thử AI"
+                                title="Cộng thêm 1 lượt dùng thử AI"
                                 onClick={() =>
                                   handlePatch(
                                     t.id,
-                                    { addTrialUses: 5 },
-                                    `Đã cộng 5 lượt dùng thử cho "${t.username}".`
+                                    { addTrialUses: 1 },
+                                    `Đã cộng 1 lượt dùng thử cho "${t.username}".`
                                   )
                                 }
                               >
-                                Cộng 5 lượt
+                                Cộng 1 lượt
                               </button>
                             )}
                           </>

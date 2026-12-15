@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 /**
  * Trang đăng ký tài khoản giáo viên.
  * Tài khoản đầu tiên là quản trị viên; sau đó giáo viên tự đăng ký dùng thử
- * 5 lượt AI miễn phí. Đã đăng nhập thì về trang chủ.
+ * 1 lượt AI miễn phí. Đã đăng nhập thì về trang chủ.
  */
 export default async function RegisterPage() {
   const session = await getSession();
@@ -38,7 +38,7 @@ export default async function RegisterPage() {
       <p className="muted">
         {isFirst
           ? "Tài khoản này có quyền quản trị toàn bộ hệ thống: tạo tài khoản giáo viên, quản lý lớp, đề thi và phòng thi."
-          : "Đăng ký miễn phí, dùng thử 5 lượt tính năng AI (bóc tách đề, sinh đề, đề tương tự, chấm tự luận). Hết lượt, liên hệ quản trị viên để được kích hoạt dùng không giới hạn. Mỗi giáo viên tự nhập khóa Gemini của mình trong trang Cài đặt."}
+          : "Đăng ký miễn phí, dùng thử 1 lượt tính năng AI (bóc tách đề, sinh đề, đề tương tự, chấm tự luận). Hết lượt, liên hệ quản trị viên để được kích hoạt dùng không giới hạn. Mỗi giáo viên tự nhập khóa Gemini của mình trong trang Cài đặt."}
       </p>
 
       {dbError && (

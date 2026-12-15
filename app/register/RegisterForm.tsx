@@ -122,7 +122,7 @@ export default function RegisterForm({ isFirst = false }: { isFirst?: boolean })
           disabled={loading}
           style={{ width: "100%" }}
         >
-          {loading ? "Đang tạo tài khoản…" : isFirst ? "Tạo tài khoản quản trị" : "Đăng ký dùng thử 5 lượt miễn phí"}
+          {loading ? "Đang tạo tài khoản…" : isFirst ? "Tạo tài khoản quản trị" : "Đăng ký dùng thử 1 lượt miễn phí"}
         </button>
       </p>
     </form>
