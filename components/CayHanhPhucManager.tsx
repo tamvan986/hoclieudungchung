@@ -30,6 +30,9 @@ export default function CayHanhPhucManager() {
   const [weights, setWeights] = useState<ClusterWeights>(DEFAULT_WEIGHTS);
   const [month, setMonth] = useState(currentMonth());
   const [selectedId, setSelectedId] = useState(0);
+  const [detailId, setDetailId] = useState(0);
+  const [detailStats, setDetailStats] = useState<{ classId: number; students: any[] } | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [groupNotes, setGroupNotes] = useState<Record<string, string>>({});
   const [criteriaReady, setCriteriaReady] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -87,6 +90,39 @@ export default function CayHanhPhucManager() {
     [students, extra, eps, minPts, weights, month]
   );
   const selected = tree.find((s) => s.id === selectedId) ?? tree[0];
+  const detail = tree.find((x) => x.id === detailId) ?? null;
+  function openDetail(id: number) {
+    setSelectedId(id);
+    setDetailId(id);
+    if (detailStats?.classId !== classId && !detailLoading) {
+      setDetailLoading(true);
+      fetch(`/api/analytics?classId=${classId}`).then((r) => r.json())
+        .then((j) => setDetailStats({ classId, students: j.students ?? [] }))
+        .catch(() => setDetailStats({ classId, students: [] }))
+        .finally(() => setDetailLoading(false));
+    }
+  }
+  // Khoảng cách DBSCAN tới bạn gần nhất + số bạn trong bán kính eps,
+  // tính đúng vector phân cụm: [xuất phát, hiện tại, tiêu chí quy thang 10] có trọng số.
+  function neighborInfo(st: (typeof tree)[number]) {
+    const vec = (t: (typeof tree)[number]) => [
+      (t.x ?? t.composite ?? 0) * Math.sqrt(Math.max(0, weights.score)),
+      (t.y ?? t.composite ?? 0) * Math.sqrt(Math.max(0, weights.score)),
+      (t.criteriaScore ?? t.y ?? t.composite ?? 0) * Math.sqrt(Math.max(0, weights.criteria)),
+    ];
+    const v = vec(st);
+    let nearest: { name: string; d: number } | null = null;
+    let within = 0;
+    for (const t of tree) {
+      if (t.id === st.id || t.composite === null) continue;
+      const u = vec(t);
+      const d = Math.sqrt(v.reduce((sum, a, i) => sum + (a - u[i]) ** 2, 0));
+      if (d <= eps) within++;
+      if (!nearest || d < nearest.d) nearest = { name: t.name, d: Math.round(d * 100) / 100 };
+    }
+    return { nearest, within };
+  }
+
 
   async function post(body: object) {
     const res = await fetch("/api/cay-hanh-phuc", {
@@ -273,7 +309,11 @@ export default function CayHanhPhucManager() {
       {atRisk.length > 0 && (
         <div className="card" style={{ borderColor: "#fecaca" }}>
           <h2>⚠️ Cần quan tâm ({atRisk.length} em nhóm Nguy cơ hoặc TB dưới 5)</h2>
-          <p>{atRisk.map((s) => `${s.name} (TB ${s.avg})`).join(" · ")}</p>
+          <p>{atRisk.map((s) => (
+            <button key={s.id} type="button" className="btn btn-small" style={{ margin: "0 4px 4px 0" }}
+              title="Bấm để xem vì sao em ở nhóm này, thống kê kết quả"
+              onClick={() => openDetail(s.id)}>{s.name} (TB {s.avg}) 🔍</button>
+          ))}</p>
           <p className="muted">Gợi ý: bốc đề ôn theo ma trận trong Ngân hàng câu hỏi, giao phòng thi riêng cho nhóm này, thi xong cây tự xếp lại nhóm.</p>
         </div>
       )}
@@ -358,7 +398,8 @@ export default function CayHanhPhucManager() {
                   {list.map((s) => (
                     <li key={s.id}>
                       <button type="button" className="btn btn-small" style={{ padding: "0 4px" }}
-                        onClick={() => setSelectedId(s.id)}>{STAGES[s.stageIdx].icon} {s.name}</button>
+                        title="Bấm để xem vì sao em ở nhóm này, thống kê kết quả"
+                        onClick={() => openDetail(s.id)}>{STAGES[s.stageIdx].icon} {s.name} 🔍</button>
                       <span className="muted"> · {s.monthPoints}đ tháng{s.avg !== null ? ` · TB thi ${s.avg}` : ""}{s.eligible ? " · 🏆 thăng hạng" : ""}</span>
                     </li>
                   ))}
@@ -380,7 +421,9 @@ export default function CayHanhPhucManager() {
           <tbody>
             {tree.map((s) => (
               <tr key={s.id}>
-                <td>{s.stt}</td><td>{s.name}</td>
+                <td>{s.stt}</td><td><button type="button" className="btn btn-small" style={{ padding: "0 4px" }}
+                  title="Bấm để xem vì sao em ở nhóm này, thống kê kết quả"
+                  onClick={() => openDetail(s.id)}>{s.name} 🔍</button></td>
                 <td>{STAGES[s.stageIdx].icon} {STAGES[s.stageIdx].name}</td>
                 <td>{s.monthPoints}</td><td>{s.viol}{s.dishonesty ? " ⚠️" : ""}</td>
                 <td>{s.eligible ? (
@@ -596,7 +639,7 @@ export default function CayHanhPhucManager() {
             <p className="muted">
               Trang tự chấm từ điểm thi thật tháng <strong>{month}</strong>: Có tham gia thi online +1
               (không nộp khi lớp có thi: −1), mốc điểm thi thử theo điểm cao nhất trong tháng
-              (2–3,5: +1 · 3,5–5: +2 · 5–6,5: +5 · từ 6,5: +10), điểm lần sau cao hơn lần trước +2.
+              (2–3,5: +1 · 3,5–5: +2 · 5–6,5: +3 · 6,5–8: +4 · từ 8: +5), điểm lần sau cao hơn lần trước +2.
               Mỗi tiêu chí chỉ tính một lần trong tháng — bấm lại không cộng trùng.
             </p>
             <button type="button" className="btn btn-primary" disabled={saving}
@@ -667,6 +710,95 @@ export default function CayHanhPhucManager() {
                 </li>))}</ul>}
         </div>
       )}
+
+
+      {detail && (() => {
+        const nb = neighborInfo(detail);
+        const trend = detail.x !== null && detail.y !== null
+          ? Math.round((detail.y - detail.x) * 100) / 100 : null;
+        const stat = detailStats?.classId === classId
+          ? detailStats.students.find((x: any) => normalizeName(x.name) === normalizeName(detail.name))
+          : null;
+        const monthEvents = (detail.events ?? []).filter((e) => e.date.slice(0, 7) === month);
+        const reason =
+          detail.group === "Ngoại lệ"
+            ? `Em đứng xa các cụm của lớp: chỉ có ${nb.within} bạn nằm trong bán kính ε = ${eps} quanh em` +
+              (nb.nearest ? `, bạn gần nhất là ${nb.nearest.name} cách ${nb.nearest.d}` : "") +
+              ` (cần ít nhất ${minPts} em gần nhau mới thành cụm), nên DBSCAN xếp em là Ngoại lệ để thầy xem riêng.`
+            : detail.group === "Nguy cơ"
+              ? "Em thuộc cụm có điểm tổng hợp trung bình thấp nhất lớp, nên DBSCAN xếp nhóm Nguy cơ — cần kèm và giao bài vừa sức trước."
+              : detail.group === "Mũi nhọn"
+                ? "Em thuộc cụm có điểm tổng hợp trung bình cao nhất lớp, nên DBSCAN xếp nhóm Mũi nhọn."
+                : detail.group === "An toàn"
+                  ? "Em thuộc cụm ở mức giữa của lớp, nên DBSCAN xếp nhóm An toàn."
+                  : "Em chưa có điểm thi nên chưa phân nhóm được.";
+        return (
+          <div role="dialog" aria-label={`Chi tiết ${detail.name}`}
+            style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,.55)", zIndex: 60,
+              display: "flex", alignItems: "flex-start", justifyContent: "center", overflowY: "auto", padding: 16 }}
+            onClick={() => setDetailId(0)}>
+            <div className="card" style={{ maxWidth: 720, width: "100%", marginTop: 24 }}
+              onClick={(e) => e.stopPropagation()}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: 12 }}>
+                <h2 style={{ margin: 0 }}>{STAGES[detail.stageIdx].icon} {detail.name}
+                  {" "}<span className="badge" style={{ background: GROUP_COLORS[detail.group], color: "#fff" }}>{detail.group}</span>
+                </h2>
+                <button type="button" className="btn" onClick={() => setDetailId(0)}>✖ Đóng</button>
+              </div>
+              <p><strong>Vì sao em ở nhóm {detail.group}?</strong> {reason}</p>
+              <table className="tbl">
+                <tbody>
+                  <tr><td>Điểm xuất phát (TB nửa đầu các bài)</td><td><strong>{detail.x ?? "—"}</strong></td>
+                      <td>Điểm hiện tại (TB nửa sau)</td><td><strong>{detail.y ?? "—"}</strong></td></tr>
+                  <tr><td>Xu hướng</td><td><strong>{trend === null ? "—" : trend > 0 ? `▲ tiến bộ +${trend}` : trend < 0 ? `▼ tụt ${trend}` : "→ đi ngang"}</strong></td>
+                      <td>TB thi · số bài · bài gần nhất</td><td><strong>{detail.avg ?? "—"} · {detail.attempts} bài · {detail.latest ?? "—"}</strong></td></tr>
+                  <tr><td>Điểm tháng {month} · giai đoạn</td><td><strong>{detail.monthPoints}đ · {STAGES[detail.stageIdx].name}</strong></td>
+                      <td>Tiêu chí quy thang 10 · điểm tổng hợp</td><td><strong>{detail.criteriaScore ?? "—"} · {detail.composite ?? "—"}</strong></td></tr>
+                  <tr><td>Vi phạm cần cải thiện</td><td><strong>{detail.viol} lần{detail.dishonesty ? " ⚠️ không trung thực" : ""}</strong></td>
+                      <td>Bạn gần nhất theo DBSCAN</td><td><strong>{nb.nearest ? `${nb.nearest.name} (cách ${nb.nearest.d}, ε = ${eps})` : "—"}</strong></td></tr>
+                </tbody>
+              </table>
+              <h3>📈 Lịch sử điểm thi ({detail.attempts} bài)</h3>
+              {detail.attempts === 0 ? <p className="muted">Chưa có bài thi nào.</p> : (
+                <p>{(detail.scoreHistory?.length ? detail.scoreHistory : detail.scores.map((score) => ({ at: "", score })))
+                  .map((h, i) => `${i + 1}. ${h.score}${h.at ? ` (${h.at.slice(0, 10)})` : ""}`).join(" · ")}</p>
+              )}
+              <h3>📊 Thống kê nội dung sai của em</h3>
+              {detailLoading || detailStats?.classId !== classId
+                ? <p className="muted">Đang tải thống kê…</p>
+                : !stat
+                  ? <p className="muted">Chưa có dữ liệu bài làm để thống kê chương/mức độ.</p>
+                  : (<div>
+                      <p>{stat.attempts} lượt làm bài · TB {stat.avgScore ?? "—"}
+                        {stat.tabExits > 0 ? ` · thoát màn hình ${stat.tabExits} lần` : ""}</p>
+                      {stat.weakChapters?.length > 0
+                        ? <p><strong>Nội dung cần ôn:</strong> {stat.weakChapters.map((c: any) =>
+                            `${c.name} (sai ${c.wrongRate}%, ${c.wrong}/${c.total} câu)`).join(" · ")}</p>
+                        : <p>Không có chương nào sai từ 40% trở lên.</p>}
+                      {stat.chapters?.length > 0 && (
+                        <table className="tbl"><thead><tr><th>Chương</th><th>Số câu</th><th>Sai</th><th>Tỉ lệ sai</th></tr></thead>
+                          <tbody>{stat.chapters.map((c: any) => (
+                            <tr key={c.name}><td>{c.name}</td><td>{c.total}</td><td>{c.wrong}</td><td>{c.wrongRate}%</td></tr>
+                          ))}</tbody></table>
+                      )}
+                      {stat.levels?.length > 0 && (
+                        <p><strong>Theo mức độ:</strong> {stat.levels.map((c: any) =>
+                          `${c.name} sai ${c.wrongRate}% (${c.wrong}/${c.total})`).join(" · ")}</p>
+                      )}
+                    </div>)}
+              <h3>🌿 Tiêu chí đã ghi nhận tháng {month} ({monthEvents.length} lần)</h3>
+              {monthEvents.length === 0
+                ? <p className="muted">Chưa có lần chấm tiêu chí nào trong tháng (điểm tháng hiện tại chủ yếu từ điểm thi tự quy đổi).</p>
+                : <ul>{[...monthEvents].reverse().map((e, i) => (
+                    <li key={e.id ?? i}>{e.date} — {e.name}{" "}
+                      <strong style={{ color: e.points >= 0 ? "#16a34a" : "#dc2626" }}>
+                        {e.points > 0 ? "+" : ""}{e.points}</strong></li>
+                  ))}</ul>}
+              {detail.note && <p><strong>Ghi chú của thầy:</strong> {detail.note}</p>}
+            </div>
+          </div>
+        );
+      })()}
 
       <div className="card">
         <h2>Bổ sung điểm bằng CSV (tùy chọn)</h2>
