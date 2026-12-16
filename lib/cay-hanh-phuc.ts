@@ -143,7 +143,7 @@ export function planAutoCriteria(
   const bandDone = [14, 15, 16, 17, 19].some((id) => done.has(`pos:${id}`));
   return autoCriteriaForStudent(history, month, classHadExamInMonth)
     .filter((it) => !done.has(`${it.type}:${it.critId}`))
-    .filter((it) => !(bandDone && it.type === "pos" && (it.critId >= 14 && it.critId <= 17) || it.critId === 19));
+    .filter((it) => !(bandDone && it.type === "pos" && ((it.critId >= 14 && it.critId <= 17) || it.critId === 19)));
 }
 /** Trọng số phân cụm: điểm thi và điểm tiêu chí tháng (quy thang 10). */
 export interface ClusterWeights { score: number; criteria: number }
