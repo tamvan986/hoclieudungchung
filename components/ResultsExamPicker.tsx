@@ -7,21 +7,23 @@ import SearchableSelect from "./SearchableSelect";
 export default function ResultsExamPicker({
   exams,
   selectedExamId,
+  classId = "",
 }: {
-  exams: { id: number; title: string; subject: string; grade: string }[];
+  exams: { id: number; title: string; subject: string; grade: string; done?: number }[];
   selectedExamId: string;
+  classId?: string;
 }) {
   const router = useRouter();
   const [examId, setExamId] = useState(selectedExamId);
 
   function go(id: string) {
     setExamId(id);
-    router.push(id ? `/admin/results?examId=${id}` : "/admin/results");
+    router.push(id ? `/admin/results?examId=${id}${classId ? `&classId=${classId}` : ""}` : `/admin/results${classId ? `?classId=${classId}` : ""}`);
   }
 
   return (
     <div>
-      <label className="label">Chọn đề thi để xem kết quả</label>
+      
       <div className="form-row">
         <SearchableSelect
           value={examId}
@@ -31,7 +33,7 @@ export default function ResultsExamPicker({
           options={exams.map((e) => ({
             value: String(e.id),
             label: e.title,
-            hint: `${e.subject} lớp ${e.grade}`,
+            hint: e.done ? `đã làm ${e.done} em` : `${e.subject} lớp ${e.grade}`,
           }))}
         />
         <button

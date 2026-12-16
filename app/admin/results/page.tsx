@@ -209,20 +209,10 @@ export default async function ResultsPage({
           </label>
           <button className="btn" type="submit">Xem đề của lớp</button>
         </form>
-        <p><strong>2. Chọn đề đã giao{filterClassId ? ` cho lớp ${pickerClasses.find((c) => c.id === filterClassId)?.name ?? ""}` : ""}:</strong></p>
-        {quickExams.length === 0 ? (
-          <p className="muted">Lớp này chưa làm đề nào.</p>
-        ) : (
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.75rem" }}>
-            {quickExams.map((e) => (
-              <a key={e.id} className="btn" href={`/admin/results?examId=${e.id}${filterClassId ? `&classId=${filterClassId}` : ""}`}>
-                {e.title} · {e.done > 0 ? `đã làm ${e.done} em` : "chưa có bài nộp"}
-              </a>
-            ))}
-          </div>
-        )}
+        <p><strong>2. Chọn đề lớp đã làm:</strong></p>
         <ResultsExamPicker
-          exams={quickExams.map((e) => ({ id: e.id, title: e.title, subject: e.subject, grade: e.grade }))}
+          exams={quickExams.map((e) => ({ id: e.id, title: e.title, subject: e.subject, grade: e.grade, done: e.done }))}
+          classId={filterClassId ? String(filterClassId) : ""}
           selectedExamId={selectedExam ? String(selectedExam.id) : ""}
         />
         {myExams.length === 0 && (
