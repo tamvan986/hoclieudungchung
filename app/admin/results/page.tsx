@@ -58,6 +58,28 @@ export default async function ResultsPage({
       ? myExams.find((e) => e.id === selectedExamId) ?? null
       : null;
 
+  // Chọn nhanh: lớp trước, rồi các đề lớp đó đã được giao/đã làm.
+  const pickerClasses = await db.select({ id: classes.id, name: classes.name }).from(classes).where(eq(classes.teacherId, session.id));
+  const allRooms = myExams.length
+    ? await db.select({ id: rooms.id, examId: rooms.examId, classId: rooms.classId }).from(rooms).where(inArray(rooms.examId, myExams.map((e) => e.id)))
+    : [];
+  const pickerRooms = filterClassId ? allRooms.filter((r) => r.classId === filterClassId) : allRooms;
+  const pickerSubs = pickerRooms.length
+    ? await db.select({ roomId: submissions.roomId, studentName: submissions.studentName }).from(submissions).where(and(inArray(submissions.roomId, pickerRooms.map((r) => r.id)), isNotNull(submissions.submittedAt)))
+    : [];
+  const roomExam = new Map(pickerRooms.map((r) => [r.id, r.examId]));
+  const doneByExam = new Map<number, Set<string>>();
+  for (const x of pickerSubs) {
+    const eid = roomExam.get(x.roomId); if (!eid) continue;
+    if (!doneByExam.has(eid)) doneByExam.set(eid, new Set());
+    doneByExam.get(eid)!.add(x.studentName.trim().toLowerCase());
+  }
+  const assignedExamIds = new Set(pickerRooms.map((r) => r.examId));
+  const quickExams = myExams
+    .filter((e) => assignedExamIds.has(e.id) && (doneByExam.get(e.id)?.size ?? 0) > 0)
+    .map((e) => ({ ...e, done: doneByExam.get(e.id)?.size ?? 0 }))
+    .sort((a, b) => b.done - a.done || a.title.localeCompare(b.title, "vi"));
+
   // Bài nộp của đề đã chọn (mọi phòng của đề).
   let roomList: { id: number; name: string }[] = [];
   let classOptions: { id: number; name: string; done: number; missing: number }[] = [];
@@ -177,8 +199,30 @@ export default async function ResultsPage({
       <h1>Kết quả &amp; Chấm điểm</h1>
 
       <div className="card">
+        <form method="get" style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "end", marginBottom: "0.75rem" }}>
+          <label>
+            1. Chọn lớp
+            <select name="classId" className="select" defaultValue={filterClassId ? String(filterClassId) : ""}>
+              <option value="">Tất cả các lớp</option>
+              {pickerClasses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
+          <button className="btn" type="submit">Xem đề của lớp</button>
+        </form>
+        <p><strong>2. Chọn đề đã giao{filterClassId ? ` cho lớp ${pickerClasses.find((c) => c.id === filterClassId)?.name ?? ""}` : ""}:</strong></p>
+        {quickExams.length === 0 ? (
+          <p className="muted">Lớp này chưa làm đề nào.</p>
+        ) : (
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.75rem" }}>
+            {quickExams.map((e) => (
+              <a key={e.id} className="btn" href={`/admin/results?examId=${e.id}${filterClassId ? `&classId=${filterClassId}` : ""}`}>
+                {e.title} · {e.done > 0 ? `đã làm ${e.done} em` : "chưa có bài nộp"}
+              </a>
+            ))}
+          </div>
+        )}
         <ResultsExamPicker
-          exams={myExams.map((e) => ({ id: e.id, title: e.title, subject: e.subject, grade: e.grade }))}
+          exams={quickExams.map((e) => ({ id: e.id, title: e.title, subject: e.subject, grade: e.grade }))}
           selectedExamId={selectedExam ? String(selectedExam.id) : ""}
         />
         {myExams.length === 0 && (
