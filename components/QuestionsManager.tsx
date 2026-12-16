@@ -258,6 +258,31 @@ export default function QuestionsManager() {
     }
   }
 
+  async function importBankFile(file: File) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const data = JSON.parse(await file.text());
+      const res = await fetch("/api/questions/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(out?.error || "Không nhập được câu vào ngân hàng.");
+        return;
+      }
+      setNotice(out.message || "Đã nhập câu vào ngân hàng.");
+      await load();
+    } catch {
+      setError("File JSON không đọc được hoặc không kết nối được máy chủ.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function shareAll(shared: boolean, filtered: boolean) {
     const mine = stats?.mine ?? 0;
     const mineShared = stats?.mineShared ?? 0;
@@ -426,6 +451,20 @@ export default function QuestionsManager() {
               Tách tất cả đề của tôi vào ngân hàng
             </button>
           )}
+          <label className="btn" style={{ cursor: busy ? "wait" : "pointer" }}>
+            Nhập câu bổ sung từ file JSON
+            <input
+              type="file"
+              accept=".json,application/json"
+              hidden
+              disabled={busy}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void importBankFile(f);
+              }}
+            />
+          </label>
           <Link href="/admin/exams" className="btn">
             Kho đề thi
           </Link>

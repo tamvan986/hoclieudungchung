@@ -202,20 +202,23 @@ export function runDBSCAN(
 export function clusterGroups(
   pts: DbscanPoint[], labels: number[], nClusters: number, values?: (number | null)[]
 ): Record<number, GroupName> {
-  const cents: { c: number; v: number }[] = [];
+  const cents: { c: number; v: number; meanY: number }[] = [];
   for (let c = 0; c < nClusters; c++) {
-    let sx = 0, sy = 0, cnt = 0;
+    let sx = 0, sy = 0, sumY = 0, cnt = 0;
     pts.forEach((p, i) => {
-      if (labels[i] === c) { sx += values?.[i] ?? p.x; sy += values?.[i] ?? p.y; cnt++; }
+      if (labels[i] === c) { sx += values?.[i] ?? p.x; sy += values?.[i] ?? p.y; sumY += p.y; cnt++; }
     });
-    if (cnt) cents.push({ c, v: (sx + sy) / cnt });
+    if (cnt) cents.push({ c, v: (sx + sy) / cnt, meanY: sumY / cnt });
   }
   cents.sort((a, b) => b.v - a.v);
   const map: Record<number, GroupName> = {};
   cents.forEach((e, rank) => {
-    if (nClusters <= 1) map[e.c] = "An toàn";
+    // Nguy cơ theo điểm tuyệt đối: điểm hiện tại trung bình của cụm dưới 5
+    // hoặc điểm tổng hợp dưới 5,5 thì Nguy cơ, dù là cụm giữa; cụm thấp
+    // nhất mà điểm vẫn khá (từ 5,5) thì An toàn, không gắn nhãn oan.
+    if (e.meanY < 5 || e.v / 2 < 5.5) map[e.c] = "Nguy cơ";
+    else if (nClusters <= 1) map[e.c] = "An toàn";
     else if (rank === 0) map[e.c] = "Mũi nhọn";
-    else if (rank === cents.length - 1) map[e.c] = e.v / 2 < 5.5 ? "Nguy cơ" : "An toàn";
     else map[e.c] = "An toàn";
   });
   return map;

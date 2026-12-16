@@ -69,6 +69,7 @@ export async function POST(req: Request) {
         contentHash: questions.contentHash,
         grade: questions.grade,
         chapter: questions.chapter,
+        level: questions.level,
       })
       .from(questions)
       .where(eq(questions.teacherId, session.id));
@@ -81,6 +82,7 @@ export async function POST(req: Request) {
     // nội dung thì gắn lại theo luật chặt; nhãn có bằng chứng (kể cả
     // thầy tự sửa) giữ nguyên.
     const retagByChapter = new Map<string, number[]>(); // khóa "khối|chuyên đề"
+    const retagByTag = new Map<string, number[]>(); // khóa "khối|chuyên đề|mức độ" (nhãn gắn sẵn)
     const retagSeen = new Set<number>();
 
     let added = 0;
@@ -116,6 +118,21 @@ export async function POST(req: Request) {
           // có bằng chứng nội dung. Nhãn thầy tự sửa theo tên chương
           // sách, có bằng chứng, thì giữ nguyên.
           const genericOld = old && isLegacyChapter(old.chapter);
+          // Câu biên soạn gắn sẵn mức độ/chuyên đề: câu đã có trong ngân
+          // hàng với nhãn đoán sai vẫn được sửa nhãn theo nhãn gắn sẵn.
+          const tagged = item.content as { level?: string; chapter?: string };
+          if (
+            old &&
+            !retagSeen.has(old.id) &&
+            (tagged.level || tagged.chapter) &&
+            (old.level !== item.level || old.chapter !== item.chapter)
+          ) {
+            retagSeen.add(old.id);
+            const key = `${item.grade}|${item.chapter}|${item.level}`;
+            const ids = retagByTag.get(key) || [];
+            ids.push(old.id);
+            retagByTag.set(key, ids);
+          }
           if (
             old &&
             !retagSeen.has(old.id) &&
@@ -172,6 +189,21 @@ export async function POST(req: Request) {
         await db
           .update(questions)
           .set({ grade, chapter })
+          .where(
+            and(
+              eq(questions.teacherId, session.id),
+              inArray(questions.id, ids.slice(i, i + 100))
+            )
+          );
+      }
+      retagged += ids.length;
+    }
+    for (const [key, ids] of retagByTag) {
+      const [grade, chapter, level] = key.split("|");
+      for (let i = 0; i < ids.length; i += 100) {
+        await db
+          .update(questions)
+          .set({ grade, chapter, level })
           .where(
             and(
               eq(questions.teacherId, session.id),
