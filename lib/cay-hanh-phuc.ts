@@ -195,7 +195,10 @@ export function runDBSCAN(
   return { labels: labels.map((l) => l ?? -1), types, nClusters: cid };
 }
 
-/** Tên nhóm theo tâm cụm: cao nhất Mũi nhọn, thấp nhất Nguy cơ, giữa An toàn. */
+/** Tên nhóm theo tâm cụm: cao nhất Mũi nhọn, thấp nhất Nguy cơ, giữa An toàn.
+ *  Riêng Nguy cơ chỉ gọi khi điểm tổng hợp trung bình của cụm dưới 5,5;
+ *  cụm thấp nhất mà vẫn từ 5,5 trở lên thì gọi An toàn (lớp điểm khá đều
+ *  không bị gắn nhãn Nguy cơ oan). */
 export function clusterGroups(
   pts: DbscanPoint[], labels: number[], nClusters: number, values?: (number | null)[]
 ): Record<number, GroupName> {
@@ -212,7 +215,7 @@ export function clusterGroups(
   cents.forEach((e, rank) => {
     if (nClusters <= 1) map[e.c] = "An toàn";
     else if (rank === 0) map[e.c] = "Mũi nhọn";
-    else if (rank === cents.length - 1) map[e.c] = "Nguy cơ";
+    else if (rank === cents.length - 1) map[e.c] = e.v / 2 < 5.5 ? "Nguy cơ" : "An toàn";
     else map[e.c] = "An toàn";
   });
   return map;
