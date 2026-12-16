@@ -278,6 +278,8 @@ export function normalizeExamParts(raw: unknown): ExamParts {
         answer,
         points: asPositiveNumber(q.points, 0.25),
         ...(asString(q.explanation).trim() ? { explanation: asString(q.explanation).trim() } : {}),
+        ...(asString(q.level).trim() ? { level: asString(q.level).trim() } : {}),
+        ...(asString(q.chapter).trim() ? { chapter: asString(q.chapter).trim() } : {}),
       });
     }
   }
@@ -304,6 +306,8 @@ export function normalizeExamParts(raw: unknown): ExamParts {
         statements,
         pointsPerStatement: asPositiveNumber(q.pointsPerStatement, 0.25),
         ...(asString(q.explanation).trim() ? { explanation: asString(q.explanation).trim() } : {}),
+        ...(asString(q.level).trim() ? { level: asString(q.level).trim() } : {}),
+        ...(asString(q.chapter).trim() ? { chapter: asString(q.chapter).trim() } : {}),
       });
     }
   }
@@ -321,6 +325,8 @@ export function normalizeExamParts(raw: unknown): ExamParts {
         answer: asString(q.answer).trim(),
         points: asPositiveNumber(q.points, 0.5),
         ...(asString(q.explanation).trim() ? { explanation: asString(q.explanation).trim() } : {}),
+        ...(asString(q.level).trim() ? { level: asString(q.level).trim() } : {}),
+        ...(asString(q.chapter).trim() ? { chapter: asString(q.chapter).trim() } : {}),
       });
     }
   }

@@ -342,13 +342,21 @@ export function extractQuestions(
     if (!content || !String((content as { question?: string }).question || "").trim())
       return;
     const text = questionText(type, content);
-    const chapter = autoTagChapter(text, examGrade);
+    // Câu biên soạn bổ sung có thể gắn sẵn mức độ/chuyên đề: ưu tiên dùng
+    // nhãn gắn sẵn (hợp lệ) thay vì đoán tự động — luật đoán không bao giờ
+    // cho Đúng/Sai mức Nhận biết/Vận dụng hay Trả lời ngắn Nhận biết.
+    const tagged = content as { level?: string; chapter?: string };
+    const chapter = tagged.chapter && (CHAPTERS as readonly string[]).includes(tagged.chapter)
+      ? tagged.chapter
+      : autoTagChapter(text, examGrade);
     out.push({
       type,
       content: JSON.parse(JSON.stringify(content)) as BankContent,
       grade: examGrade || gradeOfChapter(chapter),
       chapter,
-      level: autoTagLevel(text, type),
+      level: tagged.level && (LEVELS as readonly string[]).includes(tagged.level)
+        ? tagged.level
+        : autoTagLevel(text, type),
       sourceTitle,
       contentHash: contentHash(type, content),
     });

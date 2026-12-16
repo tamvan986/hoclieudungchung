@@ -11,6 +11,9 @@ export interface McqQuestion {
   /** Điểm khi trả lời đúng. Mặc định 0.25. */
   points: number;
   explanation?: string;
+  /** Mức độ/chuyên đề gắn sẵn (câu biên soạn bổ sung ngân hàng); tách ngân hàng ưu tiên dùng. */
+  level?: string;
+  chapter?: string;
 }
 
 export interface TfStatement {
@@ -25,6 +28,9 @@ export interface TfQuestion {
   statements: TfStatement[];
   pointsPerStatement: number;
   explanation?: string;
+  /** Mức độ/chuyên đề gắn sẵn (câu biên soạn bổ sung ngân hàng); tách ngân hàng ưu tiên dùng. */
+  level?: string;
+  chapter?: string;
 }
 
 export interface ShortQuestion {
@@ -34,6 +40,9 @@ export interface ShortQuestion {
   answer: string;
   points: number;
   explanation?: string;
+  /** Mức độ/chuyên đề gắn sẵn (câu biên soạn bổ sung ngân hàng); tách ngân hàng ưu tiên dùng. */
+  level?: string;
+  chapter?: string;
 }
 
 export interface EssayQuestion {
