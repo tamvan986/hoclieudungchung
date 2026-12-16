@@ -1,10 +1,10 @@
 // Thống kê nội dung học sinh sai nhiều: tổng hợp tỉ lệ sai theo chương,
 // mức độ, dạng câu và từng câu từ bài nộp thật. Hàm thuần để kiểm thử.
 import type { ExamParts, StudentAnswers } from "./exam-types";
-import { autoTagChapter, autoTagLevel, chapterHasEvidence, contentHash, type BankQuestionType } from "./question-bank";
+import { autoTagChapter, autoTagLevel, chapterHasEvidence, contentHash, gradeOfChapter, type BankQuestionType } from "./question-bank";
 import { shortAnswerCorrect } from "./scoring";
 
-export interface AttemptData { parts: ExamParts; answers: StudentAnswers; className?: string; examTitle?: string; studentName?: string; score10?: number | null; tabExits?: number; }
+export interface AttemptData { parts: ExamParts; answers: StudentAnswers; className?: string; examTitle?: string; studentName?: string; score10?: number | null; tabExits?: number; grade?: string; }
 export interface TagMap { [hash: string]: { chapter: string; level: string } }
 export interface Bucket { name: string; total: number; wrong: number; blank: number; wrongRate: number }
 export interface QuestionStat { examTitle: string; part: string; num: number; chapter: string; level: string; text: string; total: number; wrong: number; blank: number; wrongRate: number }
@@ -25,11 +25,28 @@ const sorted = (m: Map<string, Bucket>) => [...m.values()].sort((a, b) => b.wron
  * gắn lại bằng luật chặt; không đủ bằng chứng -> Chưa phân loại.
  * text phải là toàn văn câu (kèm phương án/ý) để đủ bằng chứng.
  */
-function resolveTag(tags: TagMap, type: BankQuestionType, content: never, text: string) {
+/** Chương khác khối của đề (vd đề 12 bị gắn "Mệnh đề và tập hợp" lớp 10
+ *  chỉ vì câu có chữ mệnh đề) thì quy về chương cùng khối tương ứng,
+ *  không quy được thì Chưa phân loại — không để thống kê lẫn khối. */
+function fitGrade(chapter: string, grade: string, text: string): string {
+  if (!grade || chapter === "Chưa phân loại" || gradeOfChapter(chapter) === grade) return chapter;
+  if (grade === "12") {
+    const t = text.toLowerCase();
+    if (chapter === "Vectơ") return "Vectơ và hệ trục toạ độ trong không gian";
+    if (chapter === "Đạo hàm") return "Ứng dụng đạo hàm để khảo sát và vẽ đồ thị hàm số";
+    if (chapter === "Hàm số lượng giác và phương trình lượng giác")
+      return /nguyên hàm|tích phân/.test(t) ? "Nguyên hàm và tích phân" : "Ứng dụng đạo hàm để khảo sát và vẽ đồ thị hàm số";
+    if (chapter === "Hàm số mũ và hàm số lôgarit") return "Ứng dụng đạo hàm để khảo sát và vẽ đồ thị hàm số";
+    if (chapter === "Quan hệ vuông góc trong không gian") return "Phương pháp toạ độ trong không gian";
+    return "Chưa phân loại";
+  }
+  return "Chưa phân loại";
+}
+function resolveTag(tags: TagMap, type: BankQuestionType, content: never, text: string, grade = "") {
   const bank = tags[contentHash(type, content)];
-  const strict = autoTagChapter(text);
+  const strict = fitGrade(autoTagChapter(text, grade), grade, text);
   if (bank && bank.chapter && bank.chapter !== "Chưa phân loại") {
-    if (chapterHasEvidence(bank.chapter, text)) return { chapter: bank.chapter, level: bank.level || autoTagLevel(text, type) };
+    if (chapterHasEvidence(bank.chapter, text)) return { chapter: fitGrade(bank.chapter, grade, text), level: bank.level || autoTagLevel(text, type) };
     return { chapter: strict, level: bank.level || autoTagLevel(text, type) };
   }
   return { chapter: strict, level: bank?.level && bank.level !== "Chưa phân loại" ? bank.level : autoTagLevel(text, type) };
@@ -39,8 +56,9 @@ export function aggregateAnalytics(attempts: AttemptData[], tags: TagMap = {}) {
   const byChapter = new Map<string, Bucket>(), byLevel = new Map<string, Bucket>(), byType = new Map<string, Bucket>();
   const qMap = new Map<string, QuestionStat>();
   let totalAnswers = 0, totalWrong = 0;
+  let grade = "";
   const add = (type: BankQuestionType, typeLabel: string, content: never, text: string, wrong: boolean, blank: boolean, examTitle: string, num: number, display?: string) => {
-    const tag = resolveTag(tags, type, content, text);
+    const tag = resolveTag(tags, type, content, text, grade);
     bucket(byChapter, tag.chapter, wrong, blank); bucket(byLevel, tag.level, wrong, blank); bucket(byType, typeLabel, wrong, blank);
     totalAnswers++; if (wrong) totalWrong++;
     const key = `${examTitle}|${typeLabel}|${num}|${text.slice(0, 80)}`;
@@ -49,6 +67,7 @@ export function aggregateAnalytics(attempts: AttemptData[], tags: TagMap = {}) {
     qMap.set(key, q);
   };
   for (const a of attempts) {
+    grade = a.grade ?? "";
     const title = a.examTitle ?? "";
     a.parts.mcq.forEach((q, i) => { const g = a.answers.mcq?.[q.id]; add("mcq", "Trắc nghiệm", q as never, `${q.question} ${(q.options ?? []).join(" ")}`, g !== q.answer, g === undefined, title, i + 1, q.question); });
     a.parts.tf.forEach((q, i) => { const g = a.answers.tf?.[q.id] ?? []; q.statements.forEach((s, j) => add("tf", "Đúng/Sai", q as never, `${q.question} ${q.statements.map(x => x.text).join(" ")}`, g[j] !== s.answer, g[j] == null, title, i + 1, `${q.question} ${s.text}`)); });
@@ -74,7 +93,7 @@ export function aggregateStudents(attempts: AttemptData[], tags: TagMap = {}, gr
     const key = `${a.className ?? ""}|${a.studentName}`;
     const st = map.get(key) ?? { name:a.studentName, className:a.className ?? "", attempts:0, scores:[], tabExits:0, chapters:new Map<string,Bucket>(), levels:new Map<string,Bucket>() };
     st.attempts++; if (a.score10 != null && Number.isFinite(a.score10)) st.scores.push(a.score10); st.tabExits += a.tabExits ?? 0;
-    const add=(type:BankQuestionType,content:never,text:string,wrong:boolean,blank:boolean)=>{ const tag=resolveTag(tags,type,content,text); bucket(st.chapters,tag.chapter,wrong,blank); bucket(st.levels,tag.level,wrong,blank); };
+    const add=(type:BankQuestionType,content:never,text:string,wrong:boolean,blank:boolean)=>{ const tag=resolveTag(tags,type,content,text,a.grade ?? ""); bucket(st.chapters,tag.chapter,wrong,blank); bucket(st.levels,tag.level,wrong,blank); };
     a.parts.mcq.forEach(q=>{const g=a.answers.mcq?.[q.id]; add("mcq",q as never,`${q.question} ${(q.options ?? []).join(" ")}`,g!==q.answer,g===undefined);});
     a.parts.tf.forEach(q=>{const g=a.answers.tf?.[q.id] ?? []; q.statements.forEach((x,j)=>add("tf",q as never,`${q.question} ${q.statements.map(y=>y.text).join(" ")}`,g[j]!==x.answer,g[j]==null));});
     a.parts.short.forEach(q=>{const g=a.answers.short?.[q.id] ?? ""; add("short",q as never,q.question,!shortAnswerCorrect(q.answer,g),!g.trim());});
