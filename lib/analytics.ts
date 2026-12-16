@@ -62,7 +62,7 @@ export function aggregateAnalytics(attempts: AttemptData[], tags: TagMap = {}) {
     bucket(byChapter, tag.chapter, wrong, blank); bucket(byLevel, tag.level, wrong, blank); bucket(byType, typeLabel, wrong, blank);
     totalAnswers++; if (wrong) totalWrong++;
     const key = `${examTitle}|${typeLabel}|${num}|${text.slice(0, 80)}`;
-    const q = qMap.get(key) ?? { examTitle, part: typeLabel, num, chapter: tag.chapter, level: tag.level, text: (display ?? text).slice(0, 220), total: 0, wrong: 0, blank: 0, wrongRate: 0 };
+    const q = qMap.get(key) ?? { examTitle, part: typeLabel, num, chapter: tag.chapter, level: tag.level, text: (display ?? text).slice(0, 1200), total: 0, wrong: 0, blank: 0, wrongRate: 0 };
     q.total++; if (wrong) q.wrong++; if (blank) q.blank++; q.wrongRate = Math.round((q.wrong / q.total) * 1000) / 10;
     qMap.set(key, q);
   };

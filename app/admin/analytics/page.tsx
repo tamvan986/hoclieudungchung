@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import SearchableSelect from "@/components/SearchableSelect";
 import FeedbackComposer from "@/components/FeedbackComposer";
+import { MathText } from "@/components/Katex";
 interface Bucket { name: string; total: number; wrong: number; blank: number; wrongRate: number }
 interface Student { name:string; className:string; attempts:number; avgScore:number|null; tabExits:number; chapters:Bucket[]; levels:Bucket[]; weakChapters:Bucket[]; weakLevel:Bucket|null; group?:string }
 interface Pair { student:string; className:string; chapter:string; wrongRate:number; tutor:string; tutorCorrectRate:number; tutorGroup?:string; reason:string }
@@ -36,7 +37,7 @@ export default function AnalyticsPage() {
       <Table title="Sai nhiều theo mức độ" rows={data.levels} />
       <Table title="Sai nhiều theo dạng câu" rows={data.types} />
       <div className="card"><h2>Câu sai nhiều nhất</h2><table><thead><tr><th>Câu</th><th>Chương</th><th>Mức</th><th>Sai/Tổng</th><th>Tỉ lệ</th></tr></thead>
-        <tbody>{data.questions.map((q, i) => <tr key={i}><td>{q.part} câu {q.num} — {q.text}</td><td>{q.chapter}</td><td>{q.level}</td><td>{q.wrong}/{q.total}</td><td><strong>{q.wrongRate}%</strong></td></tr>)}</tbody></table></div>
+        <tbody>{data.questions.map((q, i) => <tr key={i}><td><strong>{q.part} câu {q.num}</strong> — <MathText text={q.text} /></td><td>{q.chapter}</td><td>{q.level}</td><td>{q.wrong}/{q.total}</td><td><strong>{q.wrongRate}%</strong></td></tr>)}</tbody></table></div>
       
       <div className="card"><h2>👤 Thống kê từng học sinh</h2>
         <p>Bấm tên học sinh để xem nội dung cần ôn và bạn kèm đề xuất. Chỉ giáo viên đăng nhập mới thấy bảng này.</p>
