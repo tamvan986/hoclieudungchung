@@ -256,6 +256,7 @@ export default function CayHanhPhucManager() {
       <div className="card" style={{ display: "flex", gap: "1rem", flexWrap: "wrap", alignItems: "end" }}>
         <label>Lớp
           <select className="input" value={classId} onChange={(e) => setClassId(Number(e.target.value))}>
+            <option value={-1}>🌳 Các lớp của tôi dạy (phân cụm chung)</option>
             {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>
@@ -299,7 +300,7 @@ export default function CayHanhPhucManager() {
           <TreeVisual stageCounts={stageCounts} total={tree.length} />
         </div>
         <div className="card">
-          <h2>Phân nhóm DBSCAN</h2>
+          <h2>Phân nhóm DBSCAN{classId === -1 ? ` — các lớp của tôi dạy (${classes.length} lớp)` : ""}</h2>
           <Scatter points={tree.map((s) => ({
             id: s.id, x: s.x, y: s.y, group: s.group,
             label: `${s.name} — ${s.group}, TB ${s.avg ?? "—"}`,

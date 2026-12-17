@@ -42,6 +42,19 @@ export async function GET(req: NextRequest) {
       .where(eq(classes.teacherId, session.id)).orderBy(asc(classes.name));
     const classId = Number(req.nextUrl.searchParams.get("classId") ?? 0);
     if (!classId) return NextResponse.json({ classes: mine.map((c) => ({ id: c.id, name: c.name })) });
+    if (classId === -1) {
+      const all: unknown[] = [];
+      for (const c of mine) {
+        const extras = await loadCayExtras(db, c.id);
+        for (const st of mergeCriteria(await loadClassScores(db, c), extras)) {
+          all.push({ ...st, name: `${st.name} (${c.name})` });
+        }
+      }
+      return NextResponse.json({
+        className: `Cả ${mine.length} lớp (${mine.map((c) => c.name).join(", ")})`,
+        students: all, criteriaReady: true, groupNotes: {}, promotions: [],
+      });
+    }
     const cls = mine.find((c) => c.id === classId);
     if (!cls) return errorResponse("Không tìm thấy lớp của thầy/cô.", 404);
     const extras = await loadCayExtras(db, cls.id);
