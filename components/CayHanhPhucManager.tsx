@@ -90,6 +90,13 @@ export default function CayHanhPhucManager() {
       eps, minPts, weights, month),
     [students, extra, eps, minPts, weights, month]
   );
+  const combined = classId === -1;
+  // Tên ở chế độ xem chung có dạng "Họ tên (12A6)" — tách lại để in chứng nhận
+  // và khớp thống kê nội dung sai đúng lớp của em.
+  const splitNameClass = (full: string) => {
+    const m = full.match(/^(.*) \(([^()]+)\)$/);
+    return m ? { name: m[1], cls: m[2] } : { name: full, cls: className };
+  };
   const selected = tree.find((s) => s.id === selectedId) ?? tree[0];
   const detail = tree.find((x) => x.id === detailId) ?? null;
   function openDetail(id: number) {
@@ -97,7 +104,7 @@ export default function CayHanhPhucManager() {
     setDetailId(id);
     if (detailStats?.classId !== classId && !detailLoading) {
       setDetailLoading(true);
-      fetch(`/api/analytics?classId=${classId}`).then((r) => r.json())
+      fetch(classId === -1 ? "/api/analytics" : `/api/analytics?classId=${classId}`).then((r) => r.json())
         .then((j) => setDetailStats({ classId, students: j.students ?? [] }))
         .catch(() => setDetailStats({ classId, students: [] }))
         .finally(() => setDetailLoading(false));
@@ -277,13 +284,22 @@ export default function CayHanhPhucManager() {
           <input type="range" min={0} max={2} step={0.1} value={weights.criteria}
             onChange={(e) => setWeights({ ...weights, criteria: Number(e.target.value) })} />
         </label>
-        <button className="btn btn-primary" onClick={() => void saveNotesSettings()} disabled={saving}>
-          💾 Lưu ghi chú + trọng số
-        </button>
+        {!combined && (
+          <button className="btn btn-primary" onClick={() => void saveNotesSettings()} disabled={saving}>
+            💾 Lưu ghi chú + trọng số
+          </button>
+        )}
         <button className="btn" onClick={() => void load(classId)} disabled={loading}>
           {loading ? "Đang tải…" : "↻ Tải lại điểm"}
         </button>
       </div>
+
+      {combined && (
+        <p className="alert alert-ok">
+          Đang xem phân cụm chung {classes.length} lớp ({tree.length} em) để trình bày.
+          Muốn chấm tiêu chí, lưu ghi chú hay chấm nhanh, thầy chọn lại từng lớp ở ô Lớp phía trên.
+        </p>
+      )}
 
       {!loading && tree.length > 0 && withScores === 0 && (
         <p className="alert alert-warn">
@@ -296,7 +312,7 @@ export default function CayHanhPhucManager() {
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(320px,1fr))", gap: "1rem" }}>
         <div className="card">
-          <h2>Cây của lớp ({withScores}/{tree.length} em đã có điểm)</h2>
+          <h2>{combined ? `Cây của các lớp (${classes.length} lớp)` : "Cây của lớp"} ({withScores}/{tree.length} em đã có điểm)</h2>
           <TreeVisual stageCounts={stageCounts} total={tree.length} />
         </div>
         <div className="card">
@@ -407,30 +423,30 @@ export default function CayHanhPhucManager() {
                   ))}
                 </ul>
               )}
-              <textarea className="input" rows={2} style={{ width: "100%", marginTop: 8 }}
+              {!combined && <textarea className="input" rows={2} style={{ width: "100%", marginTop: 8 }}
                 placeholder={`Ghi chú của giáo viên cho nhóm ${g}…`}
                 value={groupNotes[g] ?? ""}
-                onChange={(e) => setGroupNotes({ ...groupNotes, [g]: e.target.value })} />
+                onChange={(e) => setGroupNotes({ ...groupNotes, [g]: e.target.value })} />}
             </div>
           );
         })}
       </div>
 
       <div className="card" style={{ overflowX: "auto" }}>
-        <h2>Bảng tổng hợp lớp</h2>
+        <h2>{combined ? "Bảng tổng hợp các lớp" : "Bảng tổng hợp lớp"}</h2>
         <table className="tbl">
           <thead><tr><th>STT</th><th>Họ và tên</th><th>Giai đoạn</th><th>Điểm tháng</th><th>Vi phạm</th><th>Thăng hạng</th><th>Nhóm DBSCAN</th><th>TB thi</th><th>Tổng hợp</th><th>Bài gần nhất</th><th>Số bài</th></tr></thead>
           <tbody>
-            {tree.map((s) => (
+            {tree.map((s, idx) => (
               <tr key={s.id}>
-                <td>{s.stt}</td><td><button type="button" className="btn btn-small" style={{ padding: "0 4px" }}
+                <td>{combined ? idx + 1 : s.stt}</td><td><button type="button" className="btn btn-small" style={{ padding: "0 4px" }}
                   title="Bấm để xem vì sao em ở nhóm này, thống kê kết quả"
                   onClick={() => openDetail(s.id)}>{s.name} 🔍</button></td>
                 <td>{STAGES[s.stageIdx].icon} {STAGES[s.stageIdx].name}</td>
                 <td>{s.monthPoints}</td><td>{s.viol}{s.dishonesty ? " ⚠️" : ""}</td>
                 <td>{s.eligible ? (
                   <button type="button" className="btn btn-small btn-primary" title="Bấm để in chứng nhận thăng hạng"
-                    onClick={() => printCertificate({ name: s.name, className, stt: s.stt, points: s.monthPoints, month, stageIdx: s.stageIdx })}>
+                    onClick={() => { const nc = splitNameClass(s.name); printCertificate({ name: nc.name, className: nc.cls, stt: s.stt, points: s.monthPoints, month, stageIdx: s.stageIdx }); }}>
                     🏆 In chứng nhận
                   </button>
                 ) : "—"}</td>
@@ -442,7 +458,7 @@ export default function CayHanhPhucManager() {
         </table>
       </div>
 
-      <div className="card" style={{ borderColor: "#86efac" }}>
+      {!combined && <div className="card" style={{ borderColor: "#86efac" }}>
         <h2>⚡ Chấm nhanh cả lớp — khỏi chấm từng em</h2>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
           <button type="button" className={`btn${fastMode === "class" ? " btn-primary" : ""}`}
@@ -650,9 +666,9 @@ export default function CayHanhPhucManager() {
             </button>
           </div>
         )}
-      </div>
+      </div>}
 
-      {selected && (
+      {!combined && selected && (
         <div className="card">
           <h2>📋 Chấm tiêu chí Cây Hạnh Phúc (bảng gốc)</h2>
           <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", alignItems: "end" }}>
@@ -718,21 +734,23 @@ export default function CayHanhPhucManager() {
         const nb = neighborInfo(detail);
         const trend = detail.x !== null && detail.y !== null
           ? Math.round((detail.y - detail.x) * 100) / 100 : null;
+        const detailNC = splitNameClass(detail.name);
         const stat = detailStats?.classId === classId
-          ? detailStats.students.find((x) => normalizeName(x.name) === normalizeName(detail.name))
+          ? detailStats.students.find((x) => normalizeName(x.name) === normalizeName(detailNC.name)
+              && (!combined || normalizeName(x.className) === normalizeName(detailNC.cls)))
           : null;
         const monthEvents = (detail.events ?? []).filter((e) => e.date.slice(0, 7) === month);
         const reason =
           detail.group === "Ngoại lệ"
-            ? `Em đứng xa các cụm của lớp: chỉ có ${nb.within} bạn nằm trong bán kính ε = ${eps} quanh em` +
+            ? `Em đứng xa các cụm: chỉ có ${nb.within} bạn nằm trong bán kính ε = ${eps} quanh em` +
               (nb.nearest ? `, bạn gần nhất là ${nb.nearest.name} cách ${nb.nearest.d}` : "") +
               ` (cần ít nhất ${minPts} em gần nhau mới thành cụm), nên DBSCAN xếp em là Ngoại lệ để thầy xem riêng.`
             : detail.group === "Nguy cơ"
-              ? "Em thuộc cụm có điểm tổng hợp trung bình thấp nhất lớp, nên DBSCAN xếp nhóm Nguy cơ — cần kèm và giao bài vừa sức trước."
+              ? "Em thuộc cụm có điểm tổng hợp trung bình thấp nhất, nên DBSCAN xếp nhóm Nguy cơ — cần kèm và giao bài vừa sức trước."
               : detail.group === "Mũi nhọn"
-                ? "Em thuộc cụm có điểm tổng hợp trung bình cao nhất lớp, nên DBSCAN xếp nhóm Mũi nhọn."
+                ? "Em thuộc cụm có điểm tổng hợp trung bình cao nhất, nên DBSCAN xếp nhóm Mũi nhọn."
                 : detail.group === "An toàn"
-                  ? "Em thuộc cụm ở mức giữa của lớp, nên DBSCAN xếp nhóm An toàn."
+                  ? "Em thuộc cụm ở mức giữa, nên DBSCAN xếp nhóm An toàn."
                   : "Em chưa có điểm thi nên chưa phân nhóm được.";
         return (
           <div role="dialog" aria-label={`Chi tiết ${detail.name}`}
@@ -802,13 +820,13 @@ export default function CayHanhPhucManager() {
         );
       })()}
 
-      <div className="card">
+      {!combined && <div className="card">
         <h2>Bổ sung điểm bằng CSV (tùy chọn)</h2>
         <p className="muted">Mỗi dòng: <code>Họ và tên, điểm</code> (thang 10), ví dụ <code>Nguyễn Văn A, 7.5</code>. Chỉ cộng vào lần xem này để thầy thử phân nhóm, không lưu.</p>
         <textarea className="input" rows={4} value={csv} onChange={(e) => setCsv(e.target.value)}
           placeholder={"Nguyễn Văn A, 7.5\nTrần Thị B, 4"} style={{ width: "100%" }} />
         <button className="btn btn-primary" onClick={applyCsv} disabled={!csv.trim()}>Cộng điểm CSV vào cây</button>
-      </div>
+      </div>}
     </div>
   );
 }
