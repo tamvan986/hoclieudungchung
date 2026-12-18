@@ -26,12 +26,13 @@ function round2(n: number): number {
 export default async function ResultsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ examId?: string; classId?: string; status?: string; q?: string }>;
+  searchParams: Promise<{ examId?: string; classId?: string; status?: string; q?: string; sort?: string }>;
 }) {
   const session = await getSession();
   if (!session) redirect("/login");
 
-  const { examId: examIdParam, classId: classIdParam, status: statusParam, q: qParam } = await searchParams;
+  const { examId: examIdParam, classId: classIdParam, status: statusParam, q: qParam, sort: sortParam } = await searchParams;
+  const sortScore = sortParam === "desc" || sortParam === "asc" ? sortParam : "";
   const filterClassId = classIdParam ? Number(classIdParam) : null;
   const filterStatus = statusParam === "missing" || statusParam === "done" ? statusParam : "all";
   const filterQ = (qParam || "").trim().toLowerCase();
@@ -149,9 +150,14 @@ export default async function ResultsPage({
         submittedAt: s.submittedAt,
       };
     });
-    tableRows.sort(
-      (a, b) => b.submittedAt.getTime() - a.submittedAt.getTime()
-    );
+    tableRows.sort((a, b) => {
+      if (sortScore) {
+        const av = a.totalScore ?? -Infinity;
+        const bv = b.totalScore ?? -Infinity;
+        return sortScore === "desc" ? bv - av : av - bv;
+      }
+      return b.submittedAt.getTime() - a.submittedAt.getTime();
+    });
     // Học sinh chưa làm: danh sách lớp được giao đề trừ em đã nộp.
     const assignedClassIds = [...new Set(examRooms.map((r) => r.classId))];
     const roster = assignedClassIds.length
@@ -289,6 +295,14 @@ export default async function ResultsPage({
                   <option value="all">Tất cả</option>
                   <option value="done">Đã làm</option>
                   <option value="missing">Chưa kiểm tra</option>
+                </select>
+              </label>
+              <label>
+                Sắp xếp điểm
+                <select name="sort" className="select" defaultValue={sortScore}>
+                  <option value="">Mặc định (mới nộp trước)</option>
+                  <option value="desc">Điểm cao → thấp</option>
+                  <option value="asc">Điểm thấp → cao</option>
                 </select>
               </label>
               <label>
