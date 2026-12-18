@@ -405,16 +405,14 @@ export default function ExamsManager() {
         >
           Đề của tôi
         </button>
-        {!eco && (
-          <button
-            className={`btn ${tab === "shared" ? "btn-primary" : ""}`}
-            onClick={() => setTab("shared")}
-          >
-            Đề dùng chung
-          </button>
-        )}
+        <button
+          className={`btn ${tab === "shared" ? "btn-primary" : ""}`}
+          onClick={() => setTab("shared")}
+        >
+          Đề dùng chung
+        </button>
       </div>
-      {!eco && tab === "shared" && (
+      {tab === "shared" && (
         <p className="muted">
           Đề đồng nghiệp đã chia sẻ. Thầy xem, xuất Word hoặc sao chép về kho
           của mình để sửa và dùng; đề gốc của đồng nghiệp không sửa/xóa được.
