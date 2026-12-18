@@ -6,6 +6,7 @@ import { getSession } from "@/lib/auth";
 import { getDb, isDbConfigured } from "@/lib/db";
 import { classes, exams, rooms, students, submissions, teacherFeedback, teacherFeedbackReads } from "@/lib/db/schema";
 import { examChapters, wrongReview } from "@/lib/feedback";
+import { pushToStudentOrClass } from "@/lib/push";
 
 export const dynamic = "force-dynamic";
 const err = (m: string, s: number) => NextResponse.json({ error: m }, { status: s });
@@ -86,6 +87,11 @@ export async function POST(req: NextRequest) {
       teacherId: session.id, classId, studentId, studentName,
       submissionId, examTitle, weakChapters: weak, message,
     }).returning();
+    void pushToStudentOrClass(studentId, classId, {
+      title: "💬 Nhận xét mới của thầy",
+      body: message.slice(0, 120),
+      url: "/phan-hoi",
+    });
     return NextResponse.json({ item: { ...row, readCount: 0 } }, { status: 201 });
   } catch { return err(SQL_HINT, 503); }
 }

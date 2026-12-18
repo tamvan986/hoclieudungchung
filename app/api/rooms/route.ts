@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { classes, exams, rooms } from "@/lib/db/schema";
+import { pushToClasses } from "@/lib/push";
 import type { Db } from "@/lib/db";
 import {
   errorResponse,
@@ -193,6 +194,11 @@ export async function POST(req: Request) {
         orderedClasses.find((c) => c.id === r.classId)?.name ?? ""
       )
     );
+    void pushToClasses(classIds, {
+      title: "📝 Có đề thi mới",
+      body: `Thầy vừa giao đề "${examRows[0].title}" cho lớp em. Bấm để vào lớp làm bài nhé!`,
+      url: "/thi",
+    });
     return NextResponse.json(
       { room: roomList[0], rooms: roomList },
       { status: 201 }

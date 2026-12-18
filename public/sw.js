@@ -2,7 +2,7 @@
  * trang là app cài được vào màn hình chính.
  * Nguyên tắc an toàn: KHÔNG lưu đệm trang/API/dữ liệu học sinh — mọi yêu cầu
  * đều đi thẳng ra mạng như trước, chỉ lưu vài file tĩnh (biểu tượng). */
-const CACHE = "lop-cua-em-static-v1";
+const CACHE = "lop-cua-em-static-v2";
 const STATIC_FILES = [
   "/icon-192.png",
   "/icon-512.png",
@@ -48,5 +48,37 @@ self.addEventListener("fetch", (event) => {
         return res;
       })
       .catch(() => caches.match(req))
+  );
+});
+
+// Thông báo đẩy: hiện thông báo, bấm vào mở đúng trang.
+self.addEventListener("push", (event) => {
+  let data = { title: "Kho Đề Thầy Tâm", body: "Có thông báo mới cho em.", url: "/thi" };
+  try {
+    if (event.data) data = { ...data, ...event.data.json() };
+  } catch (e) { /* giữ mặc định */ }
+  event.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
+      data: { url: data.url || "/thi" },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || "/thi";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if ("focus" in c) {
+          c.navigate(url);
+          return c.focus();
+        }
+      }
+      return self.clients.openWindow(url);
+    })
   );
 });

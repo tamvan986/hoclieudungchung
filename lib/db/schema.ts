@@ -295,3 +295,15 @@ export const teacherFeedbackReads = pgTable("teacher_feedback_reads", {
   studentId: integer("student_id").notNull().references(() => students.id, { onDelete: "cascade" }),
   readAt: timestamp("read_at").notNull().defaultNow(),
 });
+
+// ---------- Thông báo đẩy Web Push (12/2026) ----------
+export const pushSubscriptions = pgTable("push_subscriptions", {
+  id: serial("id").primaryKey(),
+  endpoint: text("endpoint").notNull().unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  studentId: integer("student_id").references(() => students.id, { onDelete: "cascade" }),
+  classId: integer("class_id").references(() => classes.id, { onDelete: "cascade" }),
+  teacherId: integer("teacher_id").references(() => teachers.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
