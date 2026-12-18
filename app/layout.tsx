@@ -3,6 +3,7 @@ import Header from "@/components/Header";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import UsageBanner from "@/components/UsageBanner";
 import { getSession } from "@/lib/auth";
+import ClearAppBadge from "@/components/ClearAppBadge";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -41,6 +42,7 @@ export default async function RootLayout({
         />
       </head>
       <body>
+        <ClearAppBadge />
         <ServiceWorkerRegister />
         <Header />
         <main className="container">{session?.role === "admin" && <UsageBanner />}{children}</main>
