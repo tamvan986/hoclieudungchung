@@ -14,16 +14,6 @@ export interface PublicTeacher {
   createdAt: string;
 }
 
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-}
-
 async function callApi(
   url: string,
   method: string,
@@ -273,7 +263,6 @@ export default function AccountsClient({
                 <th>Quyền</th>
                 <th>Dùng thử AI</th>
                 <th>Trạng thái</th>
-                <th>Ngày tạo</th>
                 <th>Thao tác</th>
               </tr>
             </thead>
@@ -335,7 +324,6 @@ export default function AccountsClient({
                         <span className="badge badge-gray">Đã khóa</span>
                       )}
                     </td>
-                    <td>{formatDate(t.createdAt)}</td>
                     <td>
                       <div
                         style={{
