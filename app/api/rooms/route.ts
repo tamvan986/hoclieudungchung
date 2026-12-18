@@ -194,7 +194,7 @@ export async function POST(req: Request) {
         orderedClasses.find((c) => c.id === r.classId)?.name ?? ""
       )
     );
-    void pushToClasses(classIds, {
+    await pushToClasses(classIds, {
       title: "📝 Có đề thi mới",
       body: `Thầy vừa giao đề "${examRows[0].title}" cho lớp em. Bấm để vào lớp làm bài nhé!`,
       url: "/thi",

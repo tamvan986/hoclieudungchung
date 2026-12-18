@@ -87,7 +87,7 @@ export async function POST(req: NextRequest) {
       teacherId: session.id, classId, studentId, studentName,
       submissionId, examTitle, weakChapters: weak, message,
     }).returning();
-    void pushToStudentOrClass(studentId, classId, {
+    await pushToStudentOrClass(studentId, classId, {
       title: "💬 Nhận xét mới của thầy",
       body: message.slice(0, 120),
       url: "/phan-hoi",
