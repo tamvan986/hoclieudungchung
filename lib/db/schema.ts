@@ -98,6 +98,8 @@ export const rooms = pgTable("rooms", {
   code: varchar("code", { length: 32 }).notNull().unique(),
   shuffleQuestions: boolean("shuffle_questions").notNull().default(false),
   shuffleAnswers: boolean("shuffle_answers").notNull().default(false),
+  /** true = nộp xong học sinh được xem đáp án đúng + lời giải. Mặc định tắt. */
+  showAnswers: boolean("show_answers").notNull().default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
@@ -294,6 +296,21 @@ export const teacherFeedbackReads = pgTable("teacher_feedback_reads", {
   feedbackId: integer("feedback_id").notNull().references(() => teacherFeedback.id, { onDelete: "cascade" }),
   studentId: integer("student_id").notNull().references(() => students.id, { onDelete: "cascade" }),
   readAt: timestamp("read_at").notNull().defaultNow(),
+});
+
+// ---------- Video tương tác Toán 12 (12/2026) ----------
+export const videoProgress = pgTable("video_progress", {
+  id: serial("id").primaryKey(),
+  studentId: integer("student_id").notNull()
+    .references(() => students.id, { onDelete: "cascade" }),
+  classId: integer("class_id").notNull()
+    .references(() => classes.id, { onDelete: "cascade" }),
+  lessonNum: integer("lesson_num").notNull(),
+  /** Số câu dừng đã trả lời / đúng, vị trí xem xa nhất (giây). */
+  answered: integer("answered").notNull().default(0),
+  correct: integer("correct").notNull().default(0),
+  watchedSeconds: integer("watched_seconds").notNull().default(0),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
 // ---------- Thông báo đẩy Web Push (12/2026) ----------

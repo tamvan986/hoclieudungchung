@@ -58,7 +58,9 @@ interface SubmitResult {
   maxAttempts: number;
   durationSeconds: number | null;
   submittedAt: string;
+  showAnswers?: boolean;
   wrong?: { part: string; num: number; question: string; chapter: string; yours: string; correct: string; explanation: string }[];
+  review?: { part: string; id: string; correct: boolean | null; correctText: string; explanation: string }[] | null;
 }
 
 type Step = "pin" | "pick" | "confirm" | "exam" | "done";
@@ -473,7 +475,47 @@ export default function StudentExam({
             timeZone: "Asia/Saigon",
           })}
         </p>
-        {result.wrong && result.wrong.length > 0 && (
+        {result.showAnswers === false && (
+          <p className="muted">
+            Thầy chưa mở đáp án và lời giải cho phòng thi này. Em xem điểm ở
+            trên, phần nhận xét của thầy ở hộp thư phản hồi nhé.
+          </p>
+        )}
+        {result.review && result.review.length > 0 && (
+          <details className="card" open>
+            <summary><strong>📖 Đáp án đúng và lời giải từng câu</strong></summary>
+            {(
+              [
+                ["Phần I — Trắc nghiệm", data.exam.parts.mcq],
+                ["Phần II — Đúng/Sai", data.exam.parts.tf],
+                ["Phần III — Trả lời ngắn", data.exam.parts.short],
+                ["Phần IV — Tự luận", data.exam.parts.essay],
+              ] as const
+            ).map(([title, qs]) =>
+              qs.length === 0 ? null : (
+                <div key={title}>
+                  <h3>{title}</h3>
+                  {qs.map((q, i) => {
+                    const r = result.review!.find((x) => x.id === q.id);
+                    if (!r) return null;
+                    return (
+                      <div key={q.id} style={{ borderTop: "1px solid #e5e7eb", padding: "0.6rem 0" }}>
+                        <strong>Câu {i + 1}.</strong>{" "}
+                        <span className={`badge ${r.correct === null ? "badge-yellow" : r.correct ? "badge-green" : "badge-red"}`}>
+                          {r.correct === null ? "Chờ chấm" : r.correct ? "Đúng" : "Sai"}
+                        </span>
+                        <MathText text={q.question} />
+                        <div>Đáp án đúng: <strong style={{ color: "#16a34a" }}><MathText text={r.correctText.replace(/^Đáp án đúng: /, "")} /></strong></div>
+                        {r.explanation && <div className="muted">Lời giải: <MathText text={r.explanation} /></div>}
+                      </div>
+                    );
+                  })}
+                </div>
+              )
+            )}
+          </details>
+        )}
+        {!result.review && result.wrong && result.wrong.length > 0 && (
           <details className="card">
             <summary><strong>📝 Xem {result.wrong.length} câu em làm sai/bỏ trống và lời giải</strong></summary>
             {result.wrong.map((w, i) => (

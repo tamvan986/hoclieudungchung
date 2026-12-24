@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { getDb, isDbConfigured } from "@/lib/db";
 import { classes, exams, rooms, submissions } from "@/lib/db/schema";
 import { hashString, shuffleExamParts } from "@/lib/shuffle";
-import { studentKey } from "@/lib/mock";
+import { stripAnswers, studentKey } from "@/lib/mock";
 import {
   attemptDeadline,
   canStartAttempt,
@@ -226,10 +226,13 @@ export async function POST(
   // đã lưu ở lượt làm (lần nhập đầu tiên) để vào lại với cách viết hoa/thường
   // khác vẫn ra đúng đề đã xáo cũ.
   const seed = hashString(`${room.code}:${attempt.studentName}`);
-  const parts =
+  const shuffledParts =
     room.shuffleQuestions || room.shuffleAnswers
       ? shuffleExamParts(exam.parts, seed, room.shuffleQuestions, room.shuffleAnswers)
       : exam.parts;
+  // Không gửi đáp án/lời giải xuống máy học sinh trước khi nộp,
+  // kể cả khi thầy bật "hiện đáp án sau khi nộp".
+  const parts = stripAnswers(shuffledParts);
 
   return NextResponse.json({
     submissionId: attempt.id,

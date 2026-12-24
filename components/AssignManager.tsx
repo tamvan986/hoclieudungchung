@@ -36,6 +36,7 @@ interface RoomItem {
   code: string;
   shuffleQuestions: boolean;
   shuffleAnswers: boolean;
+  showAnswers: boolean;
   examTitle: string;
   className: string;
 }
@@ -61,7 +62,7 @@ function groupRooms(list: RoomItem[]): RoomGroup[] {
   for (const r of list) {
     const key = [
       r.examId, r.name, r.durationMinutes, r.openAt ?? "", r.closeAt ?? "",
-      r.maxAttempts, r.shuffleQuestions, r.shuffleAnswers,
+      r.maxAttempts, r.shuffleQuestions, r.shuffleAnswers, r.showAnswers,
     ].join("|");
     const g = map.get(key);
     if (g) g.rooms.push(r);
@@ -95,6 +96,7 @@ export default function AssignManager() {
   const [closeAt, setCloseAt] = useState("");
   const [shuffleQ, setShuffleQ] = useState(false);
   const [shuffleA, setShuffleA] = useState(false);
+  const [showAnswers, setShowAnswers] = useState(false);
   const [creating, setCreating] = useState(false);
   const [copied, setCopied] = useState<string>("");
 
@@ -107,6 +109,7 @@ export default function AssignManager() {
   const [editCloseAt, setEditCloseAt] = useState("");
   const [editShuffleQ, setEditShuffleQ] = useState(false);
   const [editShuffleA, setEditShuffleA] = useState(false);
+  const [editShowAnswers, setEditShowAnswers] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
   const loadRooms = useCallback(async () => {
@@ -193,6 +196,7 @@ export default function AssignManager() {
           closeAt: closeAt ? new Date(closeAt).toISOString() : null,
           shuffleQuestions: shuffleQ,
           shuffleAnswers: shuffleA,
+          showAnswers,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -222,6 +226,7 @@ export default function AssignManager() {
     setEditCloseAt(toDatetimeLocalValue(r.closeAt));
     setEditShuffleQ(r.shuffleQuestions);
     setEditShuffleA(r.shuffleAnswers);
+    setEditShowAnswers(r.showAnswers);
     setError("");
     setNotice("");
   }
@@ -240,6 +245,7 @@ export default function AssignManager() {
         closeAt: editCloseAt ? new Date(editCloseAt).toISOString() : null,
         shuffleQuestions: editShuffleQ,
         shuffleAnswers: editShuffleA,
+        showAnswers: editShowAnswers,
       });
       for (const r of editing.rooms) {
         const res = await fetch(`/api/rooms/by-id/${r.id}`, {
@@ -503,6 +509,19 @@ export default function AssignManager() {
           />
           Đảo thứ tự đáp án
         </label>
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={showAnswers}
+            onChange={(e) => setShowAnswers(e.target.checked)}
+          />
+          Nộp xong cho học sinh xem đáp án đúng và lời giải
+        </label>
+        <p className="muted">
+          Mặc định tắt. Chỉ khi thầy tích chọn, học sinh nộp bài xong mới
+          xem được đáp án đúng và lời giải từng câu; trước khi nộp đáp án
+          không hiện.
+        </p>
         <div style={{ marginTop: "0.75rem" }}>
           <button
             className="btn btn-primary"
@@ -597,6 +616,18 @@ export default function AssignManager() {
             />
             Đảo thứ tự đáp án
           </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={editShowAnswers}
+              onChange={(e) => setEditShowAnswers(e.target.checked)}
+            />
+            Nộp xong cho học sinh xem đáp án đúng và lời giải
+          </label>
+          <p className="muted">
+            Tích chọn rồi bấm Lưu cài đặt: học sinh đã nộp và nộp sau này đều
+            xem được đáp án, lời giải. Bỏ tích thì học sinh chỉ xem điểm.
+          </p>
           <div style={{ marginTop: "0.75rem", display: "flex", gap: "0.5rem" }}>
             <button
               className="btn btn-primary"
@@ -640,7 +671,10 @@ export default function AssignManager() {
                       <span className="muted" style={{ fontSize: "0.85rem" }}>
                         Thời hạn {r.durationMinutes} phút · Tối đa{" "}
                         {maxAttemptsLabel(r.maxAttempts ?? 1)} · Mở từ:{" "}
-                        {fmtTime(r.openAt)} · Đóng lúc: {fmtTime(r.closeAt)}
+                        {fmtTime(r.openAt)} · Đóng lúc: {fmtTime(r.closeAt)} ·{" "}
+                        {r.showAnswers
+                          ? "Nộp xong xem đáp án/lời giải"
+                          : "Chưa hiện đáp án/lời giải"}
                       </span>
                     </td>
                     <td>{r.examTitle}</td>

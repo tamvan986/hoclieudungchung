@@ -30,6 +30,7 @@ function roomJson(
     code: r.code,
     shuffleQuestions: r.shuffleQuestions,
     shuffleAnswers: r.shuffleAnswers,
+    showAnswers: r.showAnswers,
     examTitle,
     className,
     createdAt: r.createdAt,
@@ -75,7 +76,7 @@ export async function GET() {
  * Body: { examId, classIds: number[] (hoặc classId cũ), name,
  *         durationMinutes, openAt?, closeAt?,
  *         maxAttempts? (0 = không giới hạn, mặc định 1),
- *         shuffleQuestions?, shuffleAnswers? }
+ *         shuffleQuestions?, shuffleAnswers?, showAnswers? }
  * Mỗi lớp vẫn có phòng riêng bên trong (kết quả/thống kê theo lớp không
  * đổi); học sinh nhập PIN là hệ thống tự nhận lớp và hiện đề của lớp mình.
  * Lớp phải có mã PIN vào lớp trước. Mã phòng nội bộ tự sinh.
@@ -184,6 +185,7 @@ export async function POST(req: Request) {
         code,
         shuffleQuestions: Boolean(body?.shuffleQuestions),
         shuffleAnswers: Boolean(body?.shuffleAnswers),
+        showAnswers: Boolean(body?.showAnswers),
       });
     }
     const inserted = await db.insert(rooms).values(values).returning();

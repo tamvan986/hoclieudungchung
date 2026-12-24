@@ -55,6 +55,7 @@ export async function GET(_req: Request, { params }: Ctx) {
         code: r.code,
         shuffleQuestions: r.shuffleQuestions,
         shuffleAnswers: r.shuffleAnswers,
+        showAnswers: r.showAnswers,
         examTitle: exam.title,
         className: classRows[0]?.name ?? "(lớp đã xóa)",
         createdAt: r.createdAt,
@@ -105,7 +106,7 @@ export async function DELETE(_req: Request, { params }: Ctx) {
 /**
  * PATCH — sửa cài đặt phòng thi (chỉ phòng của mình):
  * { name?, durationMinutes?, maxAttempts?, openAt?, closeAt?,
- *   shuffleQuestions?, shuffleAnswers? }
+ *   shuffleQuestions?, shuffleAnswers?, showAnswers? }
  * maxAttempts 0 = không giới hạn. Giờ đóng phải sau giờ mở.
  */
 export async function PATCH(req: Request, { params }: Ctx) {
@@ -167,6 +168,8 @@ export async function PATCH(req: Request, { params }: Ctx) {
       patch.shuffleQuestions = body.shuffleQuestions;
     if (typeof body?.shuffleAnswers === "boolean")
       patch.shuffleAnswers = body.shuffleAnswers;
+    if (typeof body?.showAnswers === "boolean")
+      patch.showAnswers = body.showAnswers;
 
     const updated = await db
       .update(rooms)
@@ -192,6 +195,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
         code: u.code,
         shuffleQuestions: u.shuffleQuestions,
         shuffleAnswers: u.shuffleAnswers,
+        showAnswers: u.showAnswers,
         examTitle: exam.title,
         className: classRows[0]?.name ?? "(lớp đã xóa)",
         createdAt: u.createdAt,

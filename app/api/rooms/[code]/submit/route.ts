@@ -3,10 +3,10 @@ import { eq } from "drizzle-orm";
 import { getDb, isDbConfigured } from "@/lib/db";
 import { classes, exams, rooms, submissions } from "@/lib/db/schema";
 import { checkClassPin, pickRosterStudent } from "@/lib/room-access";
-import { hashString, unshuffleStudentAnswers } from "@/lib/shuffle";
+import { hashString, shuffleExamParts, unshuffleStudentAnswers } from "@/lib/shuffle";
 import { scoreSubmission } from "@/lib/scoring";
 import { wrongReview } from "@/lib/feedback";
-import { studentKey } from "@/lib/mock";
+import { buildReview, studentKey } from "@/lib/mock";
 import { attemptDeadline, canStartAttempt } from "@/lib/exam-window";
 import type { StudentAnswers } from "@/lib/exam-types";
 
@@ -219,6 +219,24 @@ export async function POST(
     maxAttempts: room.maxAttempts,
     durationSeconds,
     submittedAt: row?.submittedAt ?? now,
-    wrong: wrongReview(exam.parts, originalAnswers),
+    showAnswers: room.showAnswers,
+    // Xét đáp án trên đúng khung đề học sinh đã thấy (kể cả khi đảo câu/đáp án)
+    // để chữ cái đáp án đúng khớp vị trí trên màn hình của em.
+    wrong: room.showAnswers
+      ? wrongReview(
+          room.shuffleQuestions || room.shuffleAnswers
+            ? shuffleExamParts(exam.parts, seed, room.shuffleQuestions, room.shuffleAnswers)
+            : exam.parts,
+          answers
+        )
+      : [],
+    review: room.showAnswers
+      ? buildReview(
+          room.shuffleQuestions || room.shuffleAnswers
+            ? shuffleExamParts(exam.parts, seed, room.shuffleQuestions, room.shuffleAnswers)
+            : exam.parts,
+          answers
+        )
+      : null,
   });
 }

@@ -114,7 +114,7 @@ export async function POST(req: NextRequest) {
         id: s.id, examTitle: exam?.title ?? "", submittedAt: s.submittedAt,
         totalScore: s.totalScore === null ? null : Number(s.totalScore),
         totalPoints: exam ? Number(exam.totalPoints) || 10 : 10,
-        wrong: exam ? wrongReview(exam.parts, s.answers) : [],
+        wrong: exam && roomMap.get(s.roomId)?.showAnswers ? wrongReview(exam.parts, s.answers) : [],
       };
     }),
   });
