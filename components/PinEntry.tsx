@@ -97,12 +97,16 @@ export default function PinEntry() {
           <InstallGuide />
         </div>
         {studentId > 0 && <PushButton pin={pin} studentId={studentId} />}
-        {!studentId && <p className="alert alert-warn">Em chọn tên của mình ở ô trên để xem Cây Hạnh Phúc, nhận xét của thầy và đề ôn luyện của riêng em nhé.</p>}
+        {!studentId && <p className="alert alert-warn">Em chọn tên của mình ở ô trên để xem bài làm của em, Cây Hạnh Phúc, nhận xét của thầy và đề ôn luyện của riêng em nhé.</p>}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: "0.6rem", marginBottom: "1rem" }}>
           <a className="card" href="#phong-thi-mo" style={{ textDecoration: "none", textAlign: "center", padding: "1rem 0.5rem" }}>
             <div style={{ fontSize: "2rem" }}>📝</div><strong>Làm bài thi</strong>
             <div className="muted" style={{ fontSize: "0.85rem" }}>{rooms.length ? `${rooms.length} phòng thi của lớp` : "Chưa có phòng đang mở"}</div>
           </a>
+          <Link className="card" href="/phan-hoi#bai-lam-cua-em" onClick={(e) => { if (!studentId) { e.preventDefault(); alert("Em chọn tên của mình trước nhé!"); } else saveSession(studentId); }} style={{ textDecoration: "none", textAlign: "center", padding: "1rem 0.5rem" }}>
+            <div style={{ fontSize: "2rem" }}>📋</div><strong>Bài làm của em</strong>
+            <div className="muted" style={{ fontSize: "0.85rem" }}>Xem lại bài đã nộp và điểm của em</div>
+          </Link>
           <Link className="card" href="/cay-hanh-phuc" onClick={(e) => { if (!studentId) { e.preventDefault(); alert("Em chọn tên của mình trước nhé!"); } else saveSession(studentId); }} style={{ textDecoration: "none", textAlign: "center", padding: "1rem 0.5rem" }}>
             <div style={{ fontSize: "2rem" }}>🌳</div><strong>Cây Hạnh Phúc của em</strong>
             <div className="muted" style={{ fontSize: "0.85rem" }}>Em đang ở giai đoạn nào?</div>
@@ -114,6 +118,10 @@ export default function PinEntry() {
           <Link className="card" href="/phan-hoi#de-on-luyen" onClick={(e) => { if (!studentId) { e.preventDefault(); alert("Em chọn tên của mình trước nhé!"); } else saveSession(studentId); }} style={{ textDecoration: "none", textAlign: "center", padding: "1rem 0.5rem" }}>
             <div style={{ fontSize: "2rem" }}>📚</div><strong>Đề ôn luyện</strong>
             <div className="muted" style={{ fontSize: "0.85rem" }}>Đề gợi ý theo phần em hay sai</div>
+          </Link>
+          <Link className="card" href="/video-tuong-tac" onClick={(e) => { if (!studentId) { e.preventDefault(); alert("Em chọn tên của mình trước nhé!"); } else saveSession(studentId); }} style={{ textDecoration: "none", textAlign: "center", padding: "1rem 0.5rem" }}>
+            <div style={{ fontSize: "2rem" }}>🎬</div><strong>Video tương tác</strong>
+            <div className="muted" style={{ fontSize: "0.85rem" }}>Xem bài giảng, trả lời câu hỏi</div>
           </Link>
         </div>
         <h3 id="phong-thi-mo">📝 Làm bài thi — phòng thi của lớp {className}</h3>

@@ -139,3 +139,29 @@ export function unshuffleStudentAnswers(
 
   return out;
 }
+
+/**
+ * Chiều ngược của unshuffleStudentAnswers: đáp án đã lưu ở khung đề gốc ->
+ * khung đề đã xáo mà học sinh đã nhìn thấy, để xem lại bài làm đúng chữ cái
+ * em đã chọn lúc làm bài. Dùng cùng seed như lúc phát đề/chấm.
+ */
+export function shuffleStudentAnswers(
+  originalParts: ExamParts,
+  answers: StudentAnswers,
+  seed: number,
+  shuffleAnswers: boolean
+): StudentAnswers {
+  const out: StudentAnswers = JSON.parse(JSON.stringify(answers ?? {}));
+  if (shuffleAnswers && answers.mcq) {
+    const fixed: Record<string, number> = {};
+    for (const q of originalParts.mcq) {
+      const chosen = answers.mcq[q.id];
+      if (typeof chosen !== "number") continue;
+      const perm = permutation(q.options.length, optionSeed(seed, q.id));
+      const shuffledIndex = perm.indexOf(chosen);
+      if (shuffledIndex >= 0) fixed[q.id] = shuffledIndex;
+    }
+    out.mcq = fixed;
+  }
+  return out;
+}

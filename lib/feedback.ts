@@ -1,6 +1,6 @@
 // Phản hồi giáo viên -> học sinh: mẫu nhận xét nhanh, câu sai của một bài,
 // chương yếu + gợi ý luyện tập. Hàm thuần để kiểm thử.
-import type { ExamParts, StudentAnswers } from "./exam-types";
+import { tfScoringFractions, type EssayScores, type ExamParts, type StudentAnswers } from "./exam-types";
 import { autoTagChapter } from "./question-bank";
 import { shortAnswerCorrect } from "./scoring";
 import { aggregateStudents, type AttemptData } from "./analytics";
@@ -50,6 +50,113 @@ export function wrongReview(parts: ExamParts, answers: StudentAnswers): WrongIte
       chapter: autoTagChapter(q.question),
       yours: g.trim() ? g : "(bỏ trống)", correct: q.answer,
       explanation: q.explanation ?? "", blank: !g.trim() });
+  });
+  return out;
+}
+
+export interface SubmissionReviewItem {
+  part: string; num: number; question: string;
+  /** Phần I: 4 phương án theo đúng thứ tự em đã thấy. */
+  options?: string[];
+  yoursIndex?: number | null;
+  correctIndex?: number | null;
+  /** Phần II: từng ý, lựa chọn của em; correct chỉ có khi thầy mở đáp án. */
+  statements?: { text: string; yours: boolean | null; correct: boolean | null }[];
+  yours: string;
+  /** Rỗng khi thầy chưa mở đáp án cho phòng này. */
+  correct: string; explanation: string;
+  /** null khi thầy chưa mở đáp án: không lộ câu nào đúng/sai để chụp gửi bạn. */
+  status: "correct" | "wrong" | "blank" | "partial" | "pending" | null;
+  earned: number | null; maxPoints: number;
+}
+
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/**
+ * Xem lại toàn bộ bài đã nộp (Phần I–IV): câu hỏi + lựa chọn của chính em
+ * luôn hiện. Đúng/sai từng câu, điểm từng câu, đáp án đúng và lời giải CHỈ
+ * hiện khi giáo viên đã bật hiện đáp án cho phòng (showAnswers) — nếu không,
+ * em làm trước chụp bài kèm đúng/sai gửi bạn làm sau là lộ đáp án.
+ * Điểm tự luận đã chấm vẫn hiện vì đó là điểm của chính em.
+ */
+export function submissionReview(
+  parts: ExamParts,
+  answers: StudentAnswers,
+  essayScores: EssayScores,
+  showAnswers: boolean
+): SubmissionReviewItem[] {
+  const out: SubmissionReviewItem[] = [];
+  parts.mcq.forEach((q, i) => {
+    const g = answers.mcq?.[q.id];
+    const ok = g === q.answer;
+    out.push({
+      part: "Phần I", num: i + 1, question: q.question,
+      options: q.options ?? [],
+      yoursIndex: typeof g === "number" ? g : null,
+      correctIndex: showAnswers ? q.answer : null,
+      yours: g === undefined ? "(bỏ trống)" : `${LETTERS[g]}. ${q.options[g] ?? ""}`,
+      correct: showAnswers ? `${LETTERS[q.answer]}. ${q.options[q.answer] ?? ""}` : "",
+      explanation: showAnswers ? q.explanation ?? "" : "",
+      status: !showAnswers ? null : g === undefined ? "blank" : ok ? "correct" : "wrong",
+      earned: showAnswers ? (ok ? q.points || 0 : 0) : null,
+      maxPoints: q.points || 0,
+    });
+  });
+  parts.tf.forEach((q, i) => {
+    const g = answers.tf?.[q.id] ?? [];
+    const per = q.pointsPerStatement || 0.25;
+    const maxPoints = per * q.statements.length;
+    const correctCount = q.statements.filter((s, j) => g[j] === s.answer).length;
+    const answered = g.some((v) => v != null);
+    const earned = q.statements.length === 4
+      ? tfScoringFractions(parts.tfScoring)[correctCount] * maxPoints
+      : correctCount * per;
+    out.push({
+      part: "Phần II", num: i + 1, question: q.question,
+      statements: q.statements.map((s, j) => ({
+        text: s.text,
+        yours: g[j] ?? null,
+        correct: showAnswers ? s.answer : null,
+      })),
+      yours: q.statements.map((s, j) => `${"abcd"[j]}) ${g[j] == null ? "(bỏ trống)" : g[j] ? "Đúng" : "Sai"}`).join(", "),
+      correct: showAnswers
+        ? q.statements.map((s, j) => `${"abcd"[j]}) ${s.answer ? "Đúng" : "Sai"}`).join(", ")
+        : "",
+      explanation: showAnswers ? q.explanation ?? "" : "",
+      status: !showAnswers ? null
+        : !answered ? "blank"
+        : correctCount === q.statements.length ? "correct"
+        : correctCount > 0 ? "partial" : "wrong",
+      earned: showAnswers ? round3(earned) : null,
+      maxPoints: round3(maxPoints),
+    });
+  });
+  parts.short.forEach((q, i) => {
+    const g = answers.short?.[q.id] ?? "";
+    const ok = g.trim() !== "" && shortAnswerCorrect(q.answer, g);
+    out.push({
+      part: "Phần III", num: i + 1, question: q.question,
+      yours: g.trim() ? g : "(bỏ trống)",
+      correct: showAnswers ? q.answer : "",
+      explanation: showAnswers ? q.explanation ?? "" : "",
+      status: !showAnswers ? null : !g.trim() ? "blank" : ok ? "correct" : "wrong",
+      earned: showAnswers ? (ok ? q.points || 0 : 0) : null,
+      maxPoints: q.points || 0,
+    });
+  });
+  parts.essay.forEach((q, i) => {
+    const g = answers.essay?.[q.id] ?? "";
+    const img = answers.essayImages?.[q.id] ?? "";
+    const score = essayScores?.[q.id];
+    out.push({
+      part: "Phần IV", num: i + 1, question: q.question,
+      yours: [g.trim(), img ? `(ảnh bài làm: ${img})` : ""].filter(Boolean).join("\n") || "(bỏ trống)",
+      correct: "",
+      explanation: showAnswers ? q.explanation ?? q.rubric ?? "" : "",
+      status: typeof score === "number" ? null : "pending",
+      earned: typeof score === "number" ? score : null,
+      maxPoints: q.points || 0,
+    });
   });
   return out;
 }

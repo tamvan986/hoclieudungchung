@@ -2,6 +2,8 @@
 // POST { pin, studentId } -> hộp thư của chính em: nhận xét thầy gửi riêng +
 //   gửi cả lớp, chương yếu, đề luyện gợi ý, kết quả gần đây kèm câu sai.
 // POST { pin, studentId, action:"markRead" } -> đánh dấu đã đọc tất cả.
+// POST { pin, studentId, action:"review", submissionId } -> xem lại bài đã
+//   nộp của chính em (đáp án/lời giải chỉ khi thầy bật hiện đáp án phòng đó).
 // Chỉ dữ liệu của chính em; bạn khác không thấy được.
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
@@ -10,7 +12,8 @@ import { getDb, isDbConfigured } from "@/lib/db";
 import { exams, mockExams, rooms, submissions, teacherFeedback, teacherFeedbackReads } from "@/lib/db/schema";
 import { PIN_COOKIE, PIN_TICKET_HOURS, createPinTicket, isValidPin, pinRateLimiter } from "@/lib/class-pin";
 import { canonicalStudentName, findClassByPin, loadRoster } from "@/lib/room-access";
-import { examChapters, practiceSuggestion, rankPracticeExams, weakChaptersOf, wrongReview } from "@/lib/feedback";
+import { examChapters, practiceSuggestion, rankPracticeExams, submissionReview, weakChaptersOf } from "@/lib/feedback";
+import { hashString, shuffleExamParts, shuffleStudentAnswers } from "@/lib/shuffle";
 import { windowState } from "@/lib/exam-window";
 
 export const dynamic = "force-dynamic";
@@ -70,6 +73,32 @@ export async function POST(req: NextRequest) {
         .filter((s) => s.submittedAt && s.studentName === myName)
         .sort((a, b) => (b.submittedAt!.getTime() - a.submittedAt!.getTime()))
     : [];
+  // Xem lại một bài đã nộp của chính em: chỉ tải chi tiết khi em bấm xem
+  // (nhẹ dung lượng), đúng khung đề em đã thấy kể cả khi đảo câu/đáp án.
+  // Đáp án đúng/lời giải/đúng-sai từng câu chỉ trả khi thầy đã bật hiện
+  // đáp án cho phòng đó (submissionReview tự gỡ khi showAnswers tắt).
+  if (body?.action === "review") {
+    const sub = subs.find((s) => s.id === Number(body?.submissionId ?? 0));
+    const room = sub ? roomMap.get(sub.roomId) : undefined;
+    if (!sub || !room) return err("Không tìm thấy bài làm này của em.", 404);
+    const exam = (await db.select().from(exams).where(eq(exams.id, room.examId)).limit(1))[0];
+    if (!exam) return err("Không tìm thấy đề của bài làm này.", 404);
+    const seed = hashString(`${room.code}:${sub.studentName}`);
+    const seenParts = room.shuffleQuestions || room.shuffleAnswers
+      ? shuffleExamParts(exam.parts, seed, room.shuffleQuestions, room.shuffleAnswers)
+      : exam.parts;
+    const seenAnswers = shuffleStudentAnswers(exam.parts, sub.answers, seed, room.shuffleAnswers);
+    return NextResponse.json({
+      id: sub.id, examTitle: exam.title, roomName: room.name,
+      attemptNo: sub.attemptNo, submittedAt: sub.submittedAt,
+      totalScore: sub.totalScore === null ? null : Number(sub.totalScore),
+      autoScore: sub.autoScore === null ? null : Number(sub.autoScore),
+      totalPoints: Number(exam.totalPoints) || 10,
+      showAnswers: room.showAnswers,
+      items: submissionReview(seenParts, seenAnswers, sub.essayScores ?? {}, room.showAnswers),
+    });
+  }
+
   const teacherExams = await db.select({id:exams.id,title:exams.title,status:exams.status,totalPoints:exams.totalPoints,parts:exams.parts}).from(exams).where(eq(exams.teacherId, cls.teacherId));
   const examMap = new Map(teacherExams.map((e) => [e.id, e]));
   const attempts = subs.flatMap((s) => {
@@ -108,13 +137,18 @@ export async function POST(req: NextRequest) {
     })),
     weakChapters: weak.map((w) => ({ name: w.name, wrongRate: w.wrongRate, wrong: w.wrong, total: w.total, suggestion: practiceSuggestion(w.name) })),
     suggestedExams: suggested,
-    recentResults: subs.slice(0, 5).map((s) => {
-      const exam = examMap.get(roomMap.get(s.roomId)?.examId ?? 0);
+    // Danh sách bài đã nộp của em (chỉ thông tin nhẹ; chi tiết từng câu
+    // tải riêng khi em bấm "Xem lại bài" — action:"review" ở trên).
+    recentResults: subs.slice(0, 20).map((s) => {
+      const room = roomMap.get(s.roomId);
+      const exam = examMap.get(room?.examId ?? 0);
       return {
-        id: s.id, examTitle: exam?.title ?? "", submittedAt: s.submittedAt,
+        id: s.id, examTitle: exam?.title ?? "", roomName: room?.name ?? "",
+        attemptNo: s.attemptNo, submittedAt: s.submittedAt,
         totalScore: s.totalScore === null ? null : Number(s.totalScore),
+        autoScore: s.autoScore === null ? null : Number(s.autoScore),
         totalPoints: exam ? Number(exam.totalPoints) || 10 : 10,
-        wrong: exam && roomMap.get(s.roomId)?.showAnswers ? wrongReview(exam.parts, s.answers) : [],
+        showAnswers: room?.showAnswers ?? false,
       };
     }),
   });
